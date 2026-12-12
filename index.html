@@ -35,7 +35,7 @@ kbd{font-family:Inter,sans-serif}
 
 /* top bar */
 #topbar{position:fixed;left:10px;right:10px;top:10px;height:56px;display:flex;align-items:center;gap:8px;padding:0 8px 0 12px;z-index:5}
-.brand{font-family:Rubik,sans-serif;font-weight:700;font-size:18px;display:flex;align-items:center;gap:8px;padding-right:12px;margin-right:2px;border-right:1px solid var(--line);white-space:nowrap;height:32px}
+.brand{flex:none;font-family:Rubik,sans-serif;font-weight:700;font-size:18px;display:flex;align-items:center;gap:8px;padding-right:12px;margin-right:2px;border-right:1px solid var(--line);white-space:nowrap;height:32px}
 .brand .logo{width:24px;height:24px;filter:drop-shadow(0 2px 4px rgba(242,154,58,.35))}
 #res-strip{display:flex;gap:4px;flex:1;overflow:hidden;align-items:center;min-width:60px;mask-image:linear-gradient(90deg,#000 calc(100% - 24px),transparent)}
 .res{flex:none;display:flex;align-items:center;gap:6px;background:rgba(0,0,0,.22);border-radius:9px;padding:3px 9px 3px 3px;font-variant-numeric:tabular-nums;font-weight:600;font-size:13px;white-space:nowrap;border:1px solid rgba(255,255,255,.05);cursor:pointer;height:32px}
@@ -47,7 +47,7 @@ kbd{font-family:Inter,sans-serif}
 .wtext{display:flex;flex-direction:column;gap:2px}
 .bar{height:4px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden;position:relative}
 .bar>i{position:absolute;left:0;top:0;bottom:0;background:var(--acc);border-radius:3px;transition:width .25s}
-#power-w .bar{width:110px} #research-w .bar{width:140px}
+#power-w .bar{width:84px} #power-w .bar.sbar{width:70px} .wsep{width:1px;align-self:stretch;margin:2px 2px;background:rgba(255,255,255,.08)} #research-w .bar{width:110px}
 #research-w .bar>i{background:linear-gradient(90deg,#3f8fe0,#7cc4ff)}
 .wl{font-size:11px;color:var(--ink3);line-height:1.1} .wv{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.2}
 .tbtns{display:flex;gap:4px;flex:none}
@@ -325,6 +325,8 @@ body.resizing,body.resizing *{user-select:none}
 
 #title .ver{color:var(--ink3);font-size:12px;margin-top:6px;letter-spacing:.02em}
 
+@media (max-width:1700px){#topbar>.tbtn kbd,#topbar .tbtn[data-open] kbd{display:none}}
+
 </style>
 </head>
 <body>
@@ -333,7 +335,7 @@ body.resizing,body.resizing *{user-select:none}
   <div id="topbar" class="glass">
     <div class="brand"><svg class="logo" viewBox="0 0 24 24"><path fill="#f29a3a" d="M12 1.5l2 2.6 3.2-.7.6 3.2 3 1.4-1.3 3 1.3 3-3 1.4-.6 3.2-3.2-.7-2 2.6-2-2.6-3.2.7-.6-3.2-3-1.4 1.3-3-1.3-3 3-1.4.6-3.2 3.2.7z"/><circle cx="12" cy="12" r="4.2" fill="#1b201e"/><rect x="11" y="5" width="2" height="5" fill="#1b201e"/></svg><span>Cogfield</span></div>
     <div id="res-strip"></div>
-    <div id="power-w" class="widget" data-tip="power"><span class="wico" style="--c:#ffd34a" data-ic="bolt"></span><div class="wtext"><div class="wl">Power <span id="pw-sat"></span></div><div class="wv" id="pw-txt">—</div><div class="bar"><i id="pw-bar"></i></div></div></div>
+    <div id="power-w" class="widget" data-tip="power"><span class="wico" style="--c:#ffd34a" data-ic="bolt"></span><div class="wtext"><div class="wl">Power <span id="pw-sat"></span></div><div class="wv" id="pw-txt">—</div><div class="bar"><i id="pw-bar"></i></div></div><span class="wsep"></span><span class="wico" style="--c:#7ee08a" data-ic="battery"></span><div class="wtext"><div class="wl">Stored <span id="st-state"></span></div><div class="wv" id="st-txt">—</div><div class="bar sbar"><i id="st-bar"></i></div></div></div>
     <div id="research-w" class="widget" data-tip="research"><span class="wico" style="--c:#5ab0ff" data-ic="flask"></span><div class="wtext"><div class="wl" id="rs-lbl">Research</div><div class="wv" id="rs-txt">—</div><div class="bar"><i id="rs-bar"></i></div></div></div>
     <div id="threat-w" class="widget hidden" data-tip="threat"><span class="wico" style="--c:#ef6b5a" data-ic="skull"></span><div class="wtext"><div class="wl" id="th-lbl">Next raid</div><div class="wv" id="th-txt">—</div></div><button id="rebuild" class="rebuild hidden" data-tip="t:Rebuild|Rebuild every building destroyed by monsters (costs resources again)."></button></div>
     <div class="speed" id="speed" aria-label="Game speed"><button data-sp="0" title="Pause (Space)" data-ic="pause"></button><button data-sp="1" class="on">1×</button><button data-sp="2">2×</button><button data-sp="3">3×</button></div>
@@ -378,7 +380,7 @@ body.resizing,body.resizing *{user-select:none}
 
 <script>
 {
-const GAME_VERSION = '1.22 · 2026-12-12';
+const GAME_VERSION = '1.24 · 2026-12-12';
 // ===================== DATA: items, recipes, buildings, techs, milestones =====================
 // Everything here is data-driven: tweak numbers without touching simulation code.
 const ITEMS = {};
@@ -5178,6 +5180,7 @@ const UI_IC = {
   chart: '<path d="M4 20V11M10 20V5M16 20v-6M3 20h18"/>',
   box: '<path d="M3 7.5L12 3l9 4.5-9 4.5-9-4.5z"/><path d="M3 7.5v9L12 21l9-4.5v-9M12 12v9"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  battery: '<rect x="3" y="7" width="16" height="10" rx="2"/><path d="M21 10.5v3" stroke-linecap="round"/><rect x="5.5" y="9.5" width="6" height="5" rx="1" fill="currentColor" stroke="none"/>',
   bolt: '<path d="M13 2L4.5 13.5H11l-1 8.5 8.5-11.5H12z" fill="currentColor" stroke="none"/>',
   pick: '<path d="M14.5 9.5L4 20"/><path d="M5 7c4-4 10-4 15 0-5-1.5-9-1-12.5 2.5z" fill="currentColor"/>',
   flame: '<path d="M12 3c.6 3.5 5.5 5.6 5.5 10.5a5.5 5.5 0 01-11 0c0-2.6 1.6-3.9 2.6-5.6.8 1.7 1.7 2.6 2.9 2.9-.8-2.6-.7-5 0-7.8z"/>',
@@ -5284,7 +5287,7 @@ class App {
 
   // interface size: fits the window automatically, times the player's own size choice
   applyScale() {
-    const fit = this.settings.uiFit ? Math.max(0.6, Math.min(1.15, Math.min(innerWidth / 1400, innerHeight / 860))) : 1;
+    const fit = this.settings.uiFit ? Math.max(0.6, Math.min(1.15, Math.min(innerWidth / 1540, innerHeight / 880))) : 1;
     this.uiZ = Math.max(0.5, Math.min(1.6, fit * (this.settings.uiScale || 1)));
     document.documentElement.style.setProperty('--ui', this.uiZ.toFixed(3));
   }
@@ -5335,6 +5338,7 @@ class App {
         this.acc += dt * this.speed;
         let n = 0; while (this.acc >= TICK && n < 12) { g.step(); this.acc -= TICK; n++; }
         if (n >= 12) this.acc = 0;
+        if (!n) { if (g._dirtyLists) g.rebuildLists(); if (g._topoDirty) g.rebuildTopo(); } // keep the view up to date while paused
         this.handleEvents();
         this.keyPan(dt);
         if (this.mineHold) { this.mineHold.t -= dt; if (this.mineHold.t <= 0) { this.mineHold.t = 0.32; this.handMine(this.hover.x, this.hover.y); } }
@@ -5417,7 +5421,7 @@ class App {
   }
   tipHTML(spec) {
     const g = this.g;
-    if (spec === 'power') { const P = g.power; return '<h4>Power grid</h4><p>Generators keep running until the storage in the Hub is full, even when no machine needs power, then stand by.</p><p><b>Stored ' + (P.stored / 1000).toFixed(1) + ' / ' + (P.storeCap / 1000).toFixed(0) + ' MJ</b> in the Hub (1 MJ of its own + generator batteries + battery buildings).</p><p>Generation ' + fmtP(P.gen) + ' · Demand ' + fmtP(P.demand) + ' · Capacity ' + fmtP(P.cap) + '</p><p>Stored ' + (P.stored / 1000).toFixed(1) + ' / ' + (P.storeCap / 1000).toFixed(0) + ' MJ. Generators keep running until storage is full, then only cover demand.</p><p>Satisfaction ' + Math.round(P.sat * 100) + '%. When production and storage cannot cover demand, machines slow down.</p><div class="meta">' + (g.solarFactor() > 0 ? 'Daytime: solar at ' + Math.round(g.solarFactor() * 100) + '%' : 'Night: solar panels idle') + '</div>'; }
+    if (spec === 'power') { const P = g.power; return '<h4>Power grid</h4><p><b>Power</b> = what your generators produce right now / the most they can produce (kW, MW). <b>Stored</b> = energy kept in the Hub / how much fits (MJ). 1 MW for one second is 1 MJ.</p><p>Generators keep running until the storage in the Hub is full, even when no machine needs power, then stand by.</p><p><b>Stored ' + (P.stored / 1000).toFixed(1) + ' / ' + (P.storeCap / 1000).toFixed(0) + ' MJ</b> in the Hub (1 MJ of its own + generator batteries + battery buildings).</p><p>Generation ' + fmtP(P.gen) + ' · Demand ' + fmtP(P.demand) + ' · Capacity ' + fmtP(P.cap) + '</p><p>Stored ' + (P.stored / 1000).toFixed(1) + ' / ' + (P.storeCap / 1000).toFixed(0) + ' MJ. Generators keep running until storage is full, then only cover demand.</p><p>Satisfaction ' + Math.round(P.sat * 100) + '%. When production and storage cannot cover demand, machines slow down.</p><div class="meta">' + (g.solarFactor() > 0 ? 'Daytime: solar at ' + Math.round(g.solarFactor() * 100) + '%' : 'Night: solar panels idle') + '</div>'; }
     if (spec === 'threat') { const t = g.threat, c = THREAT[t.level]; return '<h4>Monster threat: ' + c.name + '</h4><p>' + esc(c.desc) + '</p><p>Raids repelled ' + t.survived + ' · bosses slain ' + t.bosses + ' · hives left ' + g.nests.length + '</p><p>' + (!t.armed && !g.raidsReady() ? '<b>Raids have not started yet:</b> they begin a few minutes after you research Military I. ' : '') + 'Every fifth raid is led by a boss. Raids grow with time and with the size of your factory.</p><div class="meta">Change the threat level in Menu → Settings.</div>'; }
     if (spec === 'research') { const id = g.research.current; if (!id) return '<h4>No active research</h4><p>Open the tech tree (T) and pick a technology. Labs need research packs on belts.</p>'; const t = TECHS[id]; return '<h4>' + esc(t.name) + '</h4><p>' + esc(t.desc) + '</p><p>' + g.research.progress + ' / ' + g.techCount(id) + ' units · each needs ' + t.packs.map(p => iconImg(p, 16)).join('') + ' · ' + t.time + 's</p>' + (g.research.queue.length ? '<div class="meta">Queued: ' + g.research.queue.map(q => esc(TECHS[q].name)).join(', ') + '</div>' : ''); }
     const [kind, id] = spec.split(':');
@@ -5502,7 +5506,13 @@ class App {
     $('#pw-txt').textContent = fmtP(P.gen) + ' / ' + fmtP(P.cap);
     const bar = $('#pw-bar'); const frac = P.cap > 0 ? Math.min(1, P.gen / P.cap) : (P.demand > 0 ? 1 : 0);
     bar.style.width = (frac * 100).toFixed(1) + '%'; bar.style.background = P.sat < 0.999 && P.demand > 0 ? 'var(--bad)' : frac > 0.85 ? 'var(--warn)' : 'var(--good)';
-    $('#pw-sat').textContent = P.demand > 0 && P.sat < 0.999 ? '· ' + Math.round(P.sat * 100) + '% satisfied' : P.storeCap > 0 ? '· ' + (P.stored / 1000).toFixed(P.storeCap < 10000 ? 1 : 0) + ' / ' + (P.storeCap / 1000).toFixed(0) + ' MJ' + (P.charge > 1 ? ' charging' : P.stored >= P.storeCap - 1 ? ' full' : '') : '';
+    $('#pw-sat').textContent = P.demand > 0 && P.sat < 0.999 ? '· ' + Math.round(P.sat * 100) + '% satisfied' : P.demand > 0 ? '· using ' + fmtP(P.demand) : '';
+    // stored energy (MJ), with its own bar
+    const mj = (v) => (v / 1000).toFixed(v < 10000 ? 1 : 0);
+    $('#st-txt').textContent = g.sandbox ? '∞' : mj(P.stored) + ' / ' + mj(P.storeCap) + ' MJ';
+    const sf = P.storeCap > 0 ? Math.min(1, P.stored / P.storeCap) : 0, sb = $('#st-bar');
+    sb.style.width = (g.sandbox ? 100 : sf * 100).toFixed(1) + '%'; sb.style.background = sf < 0.15 && !g.sandbox ? 'var(--bad)' : sf < 0.4 && !g.sandbox ? 'var(--warn)' : '#7ee08a';
+    $('#st-state').textContent = g.sandbox ? '' : P.charge > 1 ? '· charging' : P.discharge > 1 ? '· draining' : sf >= 0.999 ? '· full' : '';
     // research
     const id = g.research.current;
     if (id) { const t = TECHS[id]; $('#rs-lbl').textContent = 'Researching · ' + Math.floor(g.research.progress / g.techCount(id) * 100) + '%'; $('#rs-txt').textContent = t.name; $('#rs-bar').style.width = (g.research.progress / t.count * 100) + '%'; }
@@ -6498,7 +6508,7 @@ class App {
   saveSettings() { LS.set('settings', JSON.stringify(this.settings)); }
   helpHTML() {
     return '<div class="help"><div><h3>The loop</h3><ul><li>Place <b>miners</b> on deposits. Their arrow shows where items come out.</li><li>Lay <b>belts</b> (drag) from the arrow into <b>furnaces</b> and <b>assemblers</b>. Belts pointing into any side of a machine feed it.</li><li>Send finished items into the <b>Hub</b> — they pay for new buildings.</li><li>Make <b>research packs</b> and pick a technology (T). <b>Labs</b> take packs from belts, from storage containers next to them, or straight from the Hub storage.</li><li>Follow the <b>milestones</b> on the left from a single drill to the Singularity Project.</li></ul></div>' +
-      '<div><h3>Good to know</h3><ul><li>Stone furnaces and Coal Generators burn Coal or Wood from belts, Heavy Generators also take Crude Oil, and the Fusion Reactor runs on Energy Cells. A separate fuel belt is the most reliable.</li><li>Electric machines share one power grid, no wiring needed. All stored power is kept in the <b>Hub</b>: 1 MJ of its own, plus the built-in battery of every generator (Coal 2 MJ, Heavy 8 MJ, Fusion 50 MJ) and battery buildings. Four battery tiers raise the maximum: Battery Bank (8 MJ), Accumulator (30 MJ), Capacitor Array (120 MJ) and Quantum Battery (800 MJ). Build a higher tier straight over a lower one to upgrade it. When production and storage run out, everything slows down.</li><li>Click a machine to see exactly why it is not producing.</li><li>Click deposits to gather a few raw resources by hand.</li><li>Supply Ports pull items from the Hub onto a belt — great for bootstrapping.</li><li>The world is fogged: building near the edge explores further.</li></ul></div>' +
+      '<div><h3>Good to know</h3><ul><li>Stone furnaces and Coal Generators burn Coal or Wood from belts, Heavy Generators also take Crude Oil, and the Fusion Reactor runs on Energy Cells. A separate fuel belt is the most reliable.</li><li>The top bar shows <b>Power</b>: what generators produce now / their maximum output (kW, MW), and <b>Stored</b>: energy in the Hub / its capacity (MJ). 1 MW running for one second is 1 MJ.</li><li>Electric machines share one power grid, no wiring needed. All stored power is kept in the <b>Hub</b>: 1 MJ of its own, plus the built-in battery of every generator (Coal 2 MJ, Heavy 8 MJ, Fusion 50 MJ) and battery buildings. Four battery tiers raise the maximum: Battery Bank (8 MJ), Accumulator (30 MJ), Capacitor Array (120 MJ) and Quantum Battery (800 MJ). Build a higher tier straight over a lower one to upgrade it. When production and storage run out, everything slows down.</li><li>Click a machine to see exactly why it is not producing.</li><li>Click deposits to gather a few raw resources by hand.</li><li>Supply Ports pull items from the Hub onto a belt — great for bootstrapping.</li><li>The world is fogged: building near the edge explores further.</li></ul></div>' +
       '<div><h3>Controls</h3><div class="keys"><kbd>Left click / drag</kbd><span>Place, select, lay belts; drag on empty ground to pan</span><kbd>Right click</kbd><span>Remove building / cancel tool</span><kbd>Right drag</kbd><span>Remove everything you drag over</span><kbd>Middle drag</kbd><span>Pan (also WASD / arrows)</span><kbd>Shift + drag</kbd><span>Select an area</span><kbd>C / X / V</kbd><span>Copy, cut, paste (selection or the building under the cursor)</span><kbd>Del</kbd><span>Delete the selection, or the deconstruct tool</span><kbd>Wheel</kbd><span>Zoom</span><kbd>1–0, Tab, /</kbd><span>Pick building, switch category, search</span><kbd>R / Shift+R</kbd><span>Rotate</span><kbd>Q</kbd><span>Pick the building under the cursor</span><kbd>M</kbd><span>Move a building</span><kbd>B</kbd><span>Copy an area as a blueprint</span><kbd>Ctrl+C / Ctrl+V</kbd><span>Copy / paste machine settings</span><kbd>Z</kbd><span>Undo</span><kbd>T / P / I</kbd><span>Research / Statistics / Hub</span><kbd>H</kbd><span>Center on Hub</span><kbd>Space</kbd><span>Pause</span><kbd>Ctrl+S</kbd><span>Quick save (slot 1)</span></div></div>' +
       '<div><h3>Defense</h3><ul><li>Raids only begin once you research <b>Military I</b> (needed for tier 3), and you get at least 4 minutes after that before the first one. Monsters from distant <b>hives</b> then raid your factory. Each raid is stronger; every fifth is led by a <b>boss</b>.</li><li>Six families raid you: the Swarm, Feral Beasts, Stoneborn, Oozes, the Restless Dead and Rogue Machines. New kinds join as raids grow, and each raid mixes one to three families. Watch for Tunnelers (dig under walls), Bloaters (explode), Sporecaps (heal) and Aegis Walkers (shield others): kill those first.</li><li>Thirteen bosses come in order of strength, from the Alpha Ashwolf to the Abyss Leviathan. Hover a monster in the sandbox spawner to read what it does.</li><li><b>Gun Turrets</b> take Firearm Magazines from belts, adjacent containers or the Hub. <b>Walls</b> hold monsters in turret range.</li><li>Build <b>Turret Platforms</b> into your wall lines, then click turrets onto them: the turret gains the platform’s toughness and acts as part of the wall.</li><li>Later: piercing ammo, <b>Laser Turrets</b> (power), <b>Artillery</b> (shells) and <b>Repair Stations</b>.</li><li>Destroyed buildings leave a red outline: click it, or use <b>Rebuild</b> in the top bar.</li><li>Hives are where raids come from. Turrets in range can destroy them for salvage.</li><li>Change or turn off the threat in Settings.</li></ul></div>' + '<div><h3>Endgame</h3><ul><li>After the Singularity Project, research <b>Aether Refining</b>. Aetherite glows cyan near the world edge: only Electric Miners cut it, slowly, and each tile runs dry.</li><li><b>Elder Hives</b> sit by every Aetherite field and are worth a lot of salvage. Elite monsters (cyan aura) are much tougher and join late raids.</li><li><b>Cosmic Research Packs</b> drive endless research: every level costs 60–70% more.</li><li>The <b>Stellar Gate</b> is built in five stages from materials belted straight into it, with huge power while it assembles. Every stage triggers a siege, and ignition is three minutes of constant waves.</li></ul></div>' + '<div><h3>Logistics</h3><ul><li><b>Splitter</b>: input from behind, outputs front/left/right. Even split, priority, or per-output item filters.</li><li><b>Merger</b>: fairly combines three inputs.</li><li><b>Underground belt</b>: place an entrance, then the exit up to 4 tiles ahead in the same direction.</li><li><b>Belt crossing</b>: two lines pass straight through.</li><li><b>Pipes</b> carry Crude Oil; belts carry everything else.</li></ul></div></div>';
   }

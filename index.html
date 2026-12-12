@@ -378,7 +378,7 @@ body.resizing,body.resizing *{user-select:none}
 
 <script>
 {
-const GAME_VERSION = '1.21 · 2026-12-12';
+const GAME_VERSION = '1.22 · 2026-12-12';
 // ===================== DATA: items, recipes, buildings, techs, milestones =====================
 // Everything here is data-driven: tweak numbers without touching simulation code.
 const ITEMS = {};
@@ -5417,7 +5417,7 @@ class App {
   }
   tipHTML(spec) {
     const g = this.g;
-    if (spec === 'power') { const P = g.power; return '<h4>Power grid</h4><p><b>Stored ' + (P.stored / 1000).toFixed(1) + ' / ' + (P.storeCap / 1000).toFixed(0) + ' MJ</b> in the Hub (1 MJ of its own + generator batteries + battery buildings).</p><p>Generation ' + fmtP(P.gen) + ' · Demand ' + fmtP(P.demand) + ' · Capacity ' + fmtP(P.cap) + '</p><p>Stored ' + (P.stored / 1000).toFixed(1) + ' / ' + (P.storeCap / 1000).toFixed(0) + ' MJ. Generators keep running until storage is full, then only cover demand.</p><p>Satisfaction ' + Math.round(P.sat * 100) + '%. When production and storage cannot cover demand, machines slow down.</p><div class="meta">' + (g.solarFactor() > 0 ? 'Daytime: solar at ' + Math.round(g.solarFactor() * 100) + '%' : 'Night: solar panels idle') + '</div>'; }
+    if (spec === 'power') { const P = g.power; return '<h4>Power grid</h4><p>Generators keep running until the storage in the Hub is full, even when no machine needs power, then stand by.</p><p><b>Stored ' + (P.stored / 1000).toFixed(1) + ' / ' + (P.storeCap / 1000).toFixed(0) + ' MJ</b> in the Hub (1 MJ of its own + generator batteries + battery buildings).</p><p>Generation ' + fmtP(P.gen) + ' · Demand ' + fmtP(P.demand) + ' · Capacity ' + fmtP(P.cap) + '</p><p>Stored ' + (P.stored / 1000).toFixed(1) + ' / ' + (P.storeCap / 1000).toFixed(0) + ' MJ. Generators keep running until storage is full, then only cover demand.</p><p>Satisfaction ' + Math.round(P.sat * 100) + '%. When production and storage cannot cover demand, machines slow down.</p><div class="meta">' + (g.solarFactor() > 0 ? 'Daytime: solar at ' + Math.round(g.solarFactor() * 100) + '%' : 'Night: solar panels idle') + '</div>'; }
     if (spec === 'threat') { const t = g.threat, c = THREAT[t.level]; return '<h4>Monster threat: ' + c.name + '</h4><p>' + esc(c.desc) + '</p><p>Raids repelled ' + t.survived + ' · bosses slain ' + t.bosses + ' · hives left ' + g.nests.length + '</p><p>' + (!t.armed && !g.raidsReady() ? '<b>Raids have not started yet:</b> they begin a few minutes after you research Military I. ' : '') + 'Every fifth raid is led by a boss. Raids grow with time and with the size of your factory.</p><div class="meta">Change the threat level in Menu → Settings.</div>'; }
     if (spec === 'research') { const id = g.research.current; if (!id) return '<h4>No active research</h4><p>Open the tech tree (T) and pick a technology. Labs need research packs on belts.</p>'; const t = TECHS[id]; return '<h4>' + esc(t.name) + '</h4><p>' + esc(t.desc) + '</p><p>' + g.research.progress + ' / ' + g.techCount(id) + ' units · each needs ' + t.packs.map(p => iconImg(p, 16)).join('') + ' · ' + t.time + 's</p>' + (g.research.queue.length ? '<div class="meta">Queued: ' + g.research.queue.map(q => esc(TECHS[q].name)).join(', ') + '</div>' : ''); }
     const [kind, id] = spec.split(':');
@@ -5498,10 +5498,11 @@ class App {
     for (const k of show) { const el = document.getElementById('rc-' + k); if (el) el.textContent = g.sandbox ? '∞' : fmt(g.inv[k] || 0); }
     // power
     const P = g.power;
-    $('#pw-txt').textContent = fmtP(P.demand) + ' / ' + fmtP(P.cap);
-    const bar = $('#pw-bar'); const frac = P.cap > 0 ? Math.min(1, P.demand / P.cap) : (P.demand > 0 ? 1 : 0);
+    // show what the generators actually produce (including charging the Hub), not just what machines use
+    $('#pw-txt').textContent = fmtP(P.gen) + ' / ' + fmtP(P.cap);
+    const bar = $('#pw-bar'); const frac = P.cap > 0 ? Math.min(1, P.gen / P.cap) : (P.demand > 0 ? 1 : 0);
     bar.style.width = (frac * 100).toFixed(1) + '%'; bar.style.background = P.sat < 0.999 && P.demand > 0 ? 'var(--bad)' : frac > 0.85 ? 'var(--warn)' : 'var(--good)';
-    $('#pw-sat').textContent = P.demand > 0 && P.sat < 0.999 ? '· ' + Math.round(P.sat * 100) + '% satisfied' : P.storeCap > 0 ? '· ' + (P.stored / 1000).toFixed(P.storeCap < 10000 ? 1 : 0) + ' / ' + (P.storeCap / 1000).toFixed(0) + ' MJ stored' : '';
+    $('#pw-sat').textContent = P.demand > 0 && P.sat < 0.999 ? '· ' + Math.round(P.sat * 100) + '% satisfied' : P.storeCap > 0 ? '· ' + (P.stored / 1000).toFixed(P.storeCap < 10000 ? 1 : 0) + ' / ' + (P.storeCap / 1000).toFixed(0) + ' MJ' + (P.charge > 1 ? ' charging' : P.stored >= P.storeCap - 1 ? ' full' : '') : '';
     // research
     const id = g.research.current;
     if (id) { const t = TECHS[id]; $('#rs-lbl').textContent = 'Researching · ' + Math.floor(g.research.progress / g.techCount(id) * 100) + '%'; $('#rs-txt').textContent = t.name; $('#rs-bar').style.width = (g.research.progress / t.count * 100) + '%'; }
@@ -6116,7 +6117,8 @@ class App {
     if (s === 'no_power') t = 'No power — build generators and feed them fuel';
     if (s === 'no_research') t = Object.keys(TECHS).some(id => !this.g.research.done[id]) ? 'No research selected — press T' : 'All research complete';
     if (s === 'idle' && e.kind === 'lab') t = 'Idle — enough labs already on this research unit';
-    if (s === 'idle' && e.kind === 'generator') t = 'Standby — grid storage is full';
+    if (s === 'idle' && e.kind === 'generator') t = 'Standby — the Hub storage is full';
+    if (s === 'working' && e.kind === 'generator' && this.g.power.charge > 1) t = 'Working — charging the Hub (' + (this.g.power.stored / 1000).toFixed(1) + ' / ' + (this.g.power.storeCap / 1000).toFixed(0) + ' MJ)';
     if (s === 'no_recipe' && e.kind === 'port_out') t = 'Choose an item to supply';
     if (e.kind === 'turret') { if (s === 'missing_input') t = (BUILDINGS[e.type].turret.flame ? 'Out of fuel — pipe in Crude Oil or deliver Coal' : 'Out of ammo — deliver ' + ITEMS[e.missing].name); else if (s === 'idle') t = 'On watch — no monsters in range'; else if (s === 'working') t = 'Engaging'; }
     if (e.kind === 'gate') { const st = GATE_STAGES[e.stage]; if (e.phase === 'open') t = 'Open — the way to the stars'; else if (e.phase === 'collect') t = 'Stage ' + (e.stage + 1) + ' · ' + st.name + ': belt in the materials'; else if (s === 'no_power') t = 'Assembly halted — needs ' + fmtP(st.power); else t = 'Assembling ' + st.name + ' · ' + Math.floor(e.bp * 100) + '%'; }

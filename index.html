@@ -78,7 +78,7 @@ kbd{font-family:Inter,sans-serif}
 .sprow b{width:28px;text-align:right;font-variant-numeric:tabular-nums}
 
 /* threat & boss */
-#threat-w.raid{border-color:rgba(239,83,80,.55);background:rgba(239,83,80,.14);animation:raidp 1.2s ease-in-out infinite}
+#threat-w.raid{border-color:rgba(239,83,80,.55);background:rgba(239,83,80,.14)}
 @keyframes raidp{50%{box-shadow:0 0 0 3px rgba(239,83,80,.18)}}
 #threat-w .wv{min-width:64px}
 .rebuild{border:0;height:30px;border-radius:8px;padding:0 9px;background:rgba(242,154,58,.16);color:var(--acc2);font-weight:600;font-size:12px;display:flex;align-items:center;gap:5px;margin-left:2px}
@@ -323,6 +323,8 @@ textarea{width:100%;height:120px;background:var(--panel2);color:var(--ink);borde
 #dock:hover>.rz-n::after,#mm:hover>.rz::after,.resizing .rz::after{opacity:1}
 body.resizing,body.resizing *{user-select:none}
 
+#title .ver{color:var(--ink3);font-size:12px;margin-top:6px;letter-spacing:.02em}
+
 </style>
 </head>
 <body>
@@ -366,6 +368,7 @@ body.resizing,body.resizing *{user-select:none}
     <div>
       <h1>Cog<span>field</span></h1>
       <p class="sub">Grow a single drill into a humming industrial network. Mine, smelt, assemble, research — and automate everything.</p>
+      <p class="ver" id="game-ver"></p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;color:var(--ink3);font-size:12.5px"><span>Factory automation</span>·<span>Production chains</span>·<span>Logistics puzzles</span></div>
     </div>
     <div class="glass tmenu" id="tmenu"></div>
@@ -375,6 +378,7 @@ body.resizing,body.resizing *{user-select:none}
 
 <script>
 {
+const GAME_VERSION = '1.21 · 2026-12-12';
 // ===================== DATA: items, recipes, buildings, techs, milestones =====================
 // Everything here is data-driven: tweak numbers without touching simulation code.
 const ITEMS = {};
@@ -533,10 +537,10 @@ defB('crossing', { name: 'Belt Crossing', cat: 'logistics', kind: 'crossing', co
 defB('pipe', { name: 'Pipe', cat: 'logistics', kind: 'belt', fluid: true, tier: 3, cost: { iron_plate: 1 }, desc: 'Directional pipe for fluids (15 units/s). Drag to lay.' });
 defB('pipe_ug', { name: 'Underground Pipe', cat: 'logistics', kind: 'ug', fluid: true, tier: 3, range: 8, cost: { iron_plate: 5, steel_plate: 1 }, desc: 'Pipe under obstacles, range 8.' });
 
-defB('coal_generator', { name: 'Coal Generator', cat: 'energy', kind: 'generator', w: 2, h: 2, gen: 500, eff: 1, cost: { iron_plate: 15, stone: 10 },
-  desc: 'Burns Coal or Wood: up to 500 kW. Produces what the grid uses, plus whatever fits into the Hub and your batteries.' });
-defB('heavy_generator', { name: 'Heavy Generator', cat: 'energy', kind: 'generator', w: 3, h: 3, gen: 2000, eff: 1.5, fluidFuel: true, cost: { steel_plate: 15, stone_brick: 20, engine_component: 4 },
-  desc: 'Up to 2 MW, 50% more energy per fuel. Also burns Crude Oil from pipes.' });
+defB('coal_generator', { name: 'Coal Generator', cat: 'energy', kind: 'generator', w: 2, h: 2, gen: 500, eff: 1, store: 2000, cost: { iron_plate: 15, stone: 10 },
+  desc: 'Burns Coal or Wood: up to 500 kW. Its built-in battery adds 2 MJ to the storage in the Hub; no wiring needed.' });
+defB('heavy_generator', { name: 'Heavy Generator', cat: 'energy', kind: 'generator', w: 3, h: 3, gen: 2000, eff: 1.5, store: 8000, fluidFuel: true, cost: { steel_plate: 15, stone_brick: 20, engine_component: 4 },
+  desc: 'Up to 2 MW, 50% more energy per fuel. Also burns Crude Oil from pipes. Adds 8 MJ of storage to the Hub.' });
 defB('solar_panel', { name: 'Solar Panel', cat: 'energy', kind: 'solar', w: 2, h: 2, gen: 80, cost: { steel_plate: 5, glass: 10, electronic_circuit: 5 },
   desc: 'Free power by day: up to 80 kW. Nothing at night.' });
 defB('battery_bank', { name: 'Battery Bank', cat: 'energy', kind: 'accumulator', w: 2, h: 2, store: 8000, cost: { copper_plate: 20, iron_plate: 10, copper_wire: 20 },
@@ -547,8 +551,8 @@ defB('capacitor_array', { name: 'Capacitor Array', cat: 'energy', kind: 'accumul
   desc: 'Tier 3 storage: +120 MJ. Can be built straight over an Accumulator to upgrade it.' });
 defB('quantum_battery', { name: 'Quantum Battery', cat: 'energy', kind: 'accumulator', w: 3, h: 3, store: 800000, cost: { energy_cell: 12, quantum_processor: 4, steel_frame: 12 },
   desc: 'Tier 4 storage: +800 MJ in one block.' });
-defB('fusion_reactor', { name: 'Fusion Reactor', cat: 'energy', kind: 'generator', w: 4, h: 4, gen: 25000, eff: 1, cost: { fusion_component: 8, steel_frame: 20, processing_unit: 10 },
-  desc: 'Up to 25 MW. Consumes Energy Cells.' });
+defB('fusion_reactor', { name: 'Fusion Reactor', cat: 'energy', kind: 'generator', w: 4, h: 4, gen: 25000, eff: 1, store: 50000, cost: { fusion_component: 8, steel_frame: 20, processing_unit: 10 },
+  desc: 'Up to 25 MW. Consumes Energy Cells. Adds 50 MJ of storage to the Hub.' });
 
 defB('container', { name: 'Storage Container', cat: 'storage', kind: 'container', cap: 200, cost: { wood: 8, iron_plate: 4 },
   desc: 'Buffers up to 200 items (adjustable). Outputs to the front when enabled.' });
@@ -556,7 +560,7 @@ defB('delivery_port', { name: 'Delivery Port', cat: 'storage', kind: 'port_in', 
   desc: 'Teleports any delivered item into your Hub storage.' });
 defB('supply_port', { name: 'Supply Port', cat: 'storage', kind: 'port_out', rate: 4, cost: { iron_plate: 10, iron_gear: 5, copper_plate: 5 },
   desc: 'Pulls a chosen item from Hub storage onto the belt in front (4/s).' });
-defB('hub', { name: 'Hub', cat: 'storage', kind: 'hub', w: 3, h: 3, hidden: true, store: 10000, desc: 'Your headquarters. Everything delivered here can be used for construction. It also stores 10 MJ of power.' });
+defB('hub', { name: 'Hub', cat: 'storage', kind: 'hub', w: 3, h: 3, hidden: true, store: 1000, desc: 'Your headquarters. Everything delivered here can be used for construction. All stored power lives here: 1 MJ of its own, plus the batteries of your generators and battery buildings.' });
 
 defB('stellar_gate', { name: 'Stellar Gate', cat: 'research', kind: 'gate', w: 5, h: 5, hp: 15000, unique: true, cost: { steel_frame: 40, processing_unit: 30, stone_brick: 200 },
   desc: 'The final megaproject. Built in five stages from materials that must arrive by belt (the Hub cannot hand them over directly). Every stage drains huge power while it assembles, and the hives answer each one with a siege.' });
@@ -1637,7 +1641,7 @@ class Game {
     return 0.55 + (t - 0.94) / 0.06 * 0.0;
   }
 
-  // Grid model: generators only produce. Energy is stored in the Hub (10 MJ) and in batteries;
+  // Grid model: all stored energy is pooled in the Hub: 1 MJ of its own, each generator's built-in battery, and battery buildings;
   // generators run to cover demand plus whatever still fits into storage. Demand is served from
   // production first and from storage when production falls short.
   updatePower(dt) {
@@ -1649,6 +1653,7 @@ class Game {
     for (const e of this.lists.machines) {
       const b = BUILDINGS[e.type];
       if (e.kind === 'generator') {
+        C += b.store || 0; // a generator's battery counts towards the pool held in the Hub
         const has = e.burn > 0 || Object.keys(e.fuel).some(k => e.fuel[k] > 0);
         if (has) { genCap += b.gen; gens.push(e); } else e.load = 0;
       } else if (e.kind === 'solar') solar += b.gen * sf;
@@ -1677,7 +1682,8 @@ class Game {
     }
     // spread stored energy over generator buffers and accumulators by capacity
     for (const e of stores) e.stored = C > 0 ? E2 * BUILDINGS[e.type].store / C : 0;
-    this.hubE = C > 0 ? E2 * HUB / C : 0;
+    let accC = 0; for (const e of stores) accC += BUILDINGS[e.type].store;
+    this.hubE = C > 0 ? E2 * (C - accC) / C : 0; // the Hub holds everything that is not in battery buildings
     P.demand = D; P.gen = produced; P.cap = genCap + solar; P.solar = solar;
     P.stored = E2; P.storeCap = C; P.charge = Math.max(0, (E2 - E) / dt); P.discharge = Math.max(0, (E - E2) / dt);
     P.sat = D > 0 ? Math.max(0, Math.min(1, delivered / D)) : (genCap + solar + E2 > 0 ? 1 : 0);
@@ -2043,12 +2049,7 @@ Object.assign(Game.prototype, {
       if (en.boss) { this.threat.bosses++; this.emit({ type: 'boss_dead', bt: en.t }); }
     }
   },
-  raidsReady() {
-    if (this.mode !== 'standard' || this.threat.raidNo > 0) return true;
-    const d = this.research.done; if (d.military_1) return true;
-    for (const id in d) if (TECHS[id] && TECHS[id].tier >= 3) return true;
-    return false;
-  },
+  raidsReady() { return this.mode !== 'standard' || !!this.research.done.military_1; },
   enemiesNear(x, y, r) {
     const out = [], h = this._ehash, c0 = Math.floor((x - r) / 4), c1 = Math.floor((x + r) / 4), r0 = Math.floor((y - r) / 4), r1 = Math.floor((y + r) / 4);
     for (let cy = r0; cy <= r1; cy++) for (let cx = c0; cx <= c1; cx++) { const a = h.get(cy * 1000 + cx); if (a) for (const e of a) if (e.hp > 0 && !e.hid && (e.x - x) ** 2 + (e.y - y) ** 2 <= r * r) out.push(e); }
@@ -2059,28 +2060,13 @@ Object.assign(Game.prototype, {
   updateCombat(dt) {
     const t = this.threat;
     if (this.threat.level !== 'off' && this.mode !== 'challenge') {
-      if (!t.armed) { // raids wait until the player researches Military I or reaches tier 3
-        if (!this.raidsReady()) { t.warned = false; t.warn = null; }
-        else { t.armed = 1; t.nextRaid = Math.max(t.nextRaid, this.time + 240); this.emit({ type: 'raids_armed', at: t.nextRaid }); }
-      }
-      if (t.armed) {
+      if (!t.armed) { // no raid timer at all until Military I is researched
+        t.nextRaid = Infinity; t.warned = false; t.warn = null;
+        if (this.raidsReady()) { t.armed = 1; t.nextRaid = this.time + Math.max(240, this.threatCfg().interval || 360); this.emit({ type: 'raids_armed', at: t.nextRaid }); }
+      } else {
+        if (!isFinite(t.nextRaid)) t.nextRaid = this.time + (this.threatCfg().interval || 360);
         if (!t.warned && this.time >= t.nextRaid - 30) { t.warned = true; t.warn = this.raidPoint(); this.emit({ type: 'raid_warn', x: t.warn.x, y: t.warn.y, boss: this.isBossRaid(t.raidNo + 1), n: t.raidNo + 1 }); }
         if (this.time >= t.nextRaid) this.spawnRaid();
-      }
-      // provoked hives send small packs when you build close to them
-      if (t.armed && this.time > t.start + this.threatCfg().grace * 0.5) for (const n of this.nests) {
-        n.timer -= dt;
-        if (n.timer <= 0) {
-          n.timer = 200 + this.crand() * 80;
-          if (n.elder) {
-            n.timer = 110 + this.crand() * 50;
-            if (this._flow && this._flow[this.idx(n.x | 0, n.y | 0)] <= 28) { // Elder Hives send elite guardians at anything close
-              this._eliteBonus = 0.7; const k = 4 + Math.min(8, Math.floor(t.raidNo / 3));
-              for (let i = 0; i < k; i++) this.spawnEnemy(['brute', 'shardling', 'ghoul', 'golem', 'wraith', 'crawler', 'tusker', 'sporecap'][(i + n.id) % 8], n.x + (this.crand() - 0.5) * 4, n.y + (this.crand() - 0.5) * 4, 0);
-              this._eliteBonus = 0;
-            }
-          } else if (this._flow && this._flow[this.idx(n.x | 0, n.y | 0)] <= 22) { const k = 2 + Math.min(6, Math.floor(t.raidNo / 2)); for (let i = 0; i < k; i++) this.spawnEnemy(i % 3 === 2 && t.raidNo >= 2 ? 'spitter' : 'skitter', n.x + (this.crand() - 0.5) * 3, n.y + (this.crand() - 0.5) * 3, 0); }
-        }
       }
     }
     if (this._dirtyFlowCheck !== this.ents.size) { this._dirtyFlowCheck = this.ents.size; this._flowDirty = true; }
@@ -2504,6 +2490,7 @@ Object.assign(Game.prototype, {
     if (d.threat) Object.assign(this.threat, d.threat);
     else { this.threat.level = this.mode === 'standard' ? 'normal' : 'off'; this.scheduleFirstRaid(); } // saves from before monsters: fresh quiet period
     if (this.threat.nextRaid === null) this.threat.nextRaid = Infinity;
+    if (this.mode === 'standard' && !this.raidsReady()) { const t = this.threat; t.armed = 0; t.nextRaid = Infinity; t.warned = false; t.warn = null; } // repair worlds saved with the warning bug
     this.nests = d.nests || []; if (!d.nests && this.mode === 'standard') this.genNests();
     if (this.mode === 'standard' && this.threat.level !== 'off' && !this.threat.elders) this.addElders(); // older worlds get their Elder Hives
     this.ghosts = d.ghosts || []; this.enemies = d.enemies || []; this.proj = d.proj || []; this.nextEnemyId = d.nextEnemyId || 1;
@@ -3244,7 +3231,7 @@ class Renderer {
       if (sx < 0 || sy < 0 || sx > this.W || sy > this.H) {
         const cx = this.W / 2, cy = this.H / 2, a = Math.atan2(sy - cy, sx - cx);
         const m = 70, ex = Math.max(m, Math.min(this.W - m, cx + Math.cos(a) * 2000)), ey = Math.max(m + 40, Math.min(this.H - m - 120, cy + Math.sin(a) * 2000));
-        const pulse = 0.6 + 0.4 * Math.sin(performance.now() / 160);
+        const pulse = 0.9;
         c.save(); c.translate(ex, ey); c.rotate(a);
         c.fillStyle = 'rgba(239,83,80,' + pulse + ')'; c.beginPath(); c.moveTo(22, 0); c.lineTo(-8, -14); c.lineTo(-2, 0); c.lineTo(-8, 14); c.closePath(); c.fill();
         c.restore();
@@ -3494,7 +3481,7 @@ class Renderer {
     const sx = mc.width / W, sy = mc.height / H, cam = this.cam;
     if (g.nests) for (const n of g.nests) if (g.revealed[g.idx(n.x | 0, n.y | 0)]) { const r = n.elder ? 4 : 3; c.fillStyle = n.elder ? '#4fe3e0' : '#c76cf0'; c.fillRect(n.x * sx - r, n.y * sy - r, r * 2, r * 2); }
     if (g.enemies) { c.fillStyle = '#ff5a52'; for (const e of g.enemies) { const r = ENEMY[e.t].boss ? 4 : 2; c.fillRect(e.x * sx - r / 2, e.y * sy - r / 2, r, r); } }
-    if (g.threat && g.threat.warn && Math.floor(performance.now() / 300) % 2) { c.strokeStyle = '#ff5a52'; c.lineWidth = 2; c.beginPath(); c.arc(g.threat.warn.x * sx, g.threat.warn.y * sy, 6, 0, 7); c.stroke(); }
+    if (g.threat && g.threat.warn) { c.strokeStyle = '#ff5a52'; c.lineWidth = 2; c.beginPath(); c.arc(g.threat.warn.x * sx, g.threat.warn.y * sy, 6, 0, 7); c.stroke(); }
     const vw = this.W / cam.z, vh = this.H / cam.z;
     c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.strokeRect((cam.x - vw / 2) * sx, (cam.y - vh / 2) * sy, vw * sx, vh * sy);
   }
@@ -4122,7 +4109,7 @@ Object.assign(Renderer.prototype, {
     // raid warning marker
     const w = g.threat.warn;
     if (w) {
-      const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 180);
+      const pulse = 0.6;
       c.strokeStyle = 'rgba(239,83,80,' + (0.4 + pulse * 0.5) + ')'; c.lineWidth = 3; c.beginPath(); c.arc(ox + w.x * z, oy + w.y * z, (3 + pulse) * z, 0, 7); c.stroke();
       c.fillStyle = 'rgba(239,83,80,0.1)'; c.beginPath(); c.arc(ox + w.x * z, oy + w.y * z, 3 * z, 0, 7); c.fill();
     }
@@ -5383,7 +5370,7 @@ class App {
       else if (ev.type === 'research') { const t = TECHS[ev.id]; this.audio.play('research'); this.toast('<b>Research complete: ' + esc(t.name) + '</b><small>' + esc(t.desc) + '</small>', 'big', 'flask'); this.buildDock(); if (this.modal === 'tech') this.renderModal(); }
       else if (ev.type === 'milestone') { const m = ev.m; this.audio.play('milestone'); let rw = ''; if (m.reward.items) rw = Object.entries(m.reward.items).map(([k, n]) => iconImg(k, 16) + ' ' + n).join('  '); if (m.reward.theme) rw += ' Theme unlocked: ' + THEMES[m.reward.theme].name; this.toast('<b>Milestone: ' + esc(m.name) + '</b><small>Reward: ' + rw + '</small>', 'big', 'trophy'); this.updateHUD(true); }
       else if (ev.type === 'challenge') { this.audio.play('milestone'); this.challengeComplete(ev); }
-      else if (ev.type === 'raid_warn') { this.audio.play('siren'); this.toast('<b>Raid incoming from the ' + this.compass(ev.x, ev.y) + ' in 30 s</b><small>' + (ev.boss ? 'A boss leads this raid! ' : '') + 'Raid ' + ev.n + ' — check your turrets and ammo.</small>', 'big err', 'skull'); }
+      else if (ev.type === 'raid_warn') { if (this._warnN === ev.n + ':' + Math.round(g.threat.nextRaid)) continue; this._warnN = ev.n + ':' + Math.round(g.threat.nextRaid); this.audio.play('siren'); this.toast('<b>Raid incoming from the ' + this.compass(ev.x, ev.y) + ' in 30 s</b><small>' + (ev.boss ? 'A boss leads this raid! ' : '') + 'Raid ' + ev.n + ' — check your turrets and ammo.</small>', 'big err', 'skull'); }
       else if (ev.type === 'raid') { this.toast('<b>Raid ' + ev.n + ': ' + ev.count + ' monsters</b><small>They are heading for your buildings.</small>', 'err', 'skull'); }
       else if (ev.type === 'raid_over') { this.audio.play('research'); this.toast('<b>Raid ' + ev.n + ' repelled</b><small>' + (g.ghosts.length ? g.ghosts.length + ' destroyed building(s) can be rebuilt from the top bar.' : 'No losses.') + '</small>', 'big', 'shield'); }
       else if (ev.type === 'boss') { this.audio.play('roar'); const d = ENEMY[ev.bt]; this.toast('<b>' + esc(d.name) + ' approaches!</b><small>' + esc(d.title) + '. ' + esc(d.intro || '') + '</small>', 'big err', 'skull'); }
@@ -5430,7 +5417,7 @@ class App {
   }
   tipHTML(spec) {
     const g = this.g;
-    if (spec === 'power') { const P = g.power; return '<h4>Power grid</h4><p>Generation ' + fmtP(P.gen) + ' · Demand ' + fmtP(P.demand) + ' · Capacity ' + fmtP(P.cap) + '</p><p>Stored ' + (P.stored / 1000).toFixed(1) + ' / ' + (P.storeCap / 1000).toFixed(0) + ' MJ. Generators keep running until storage is full, then only cover demand.</p><p>Satisfaction ' + Math.round(P.sat * 100) + '%. When production and storage cannot cover demand, machines slow down.</p><div class="meta">' + (g.solarFactor() > 0 ? 'Daytime: solar at ' + Math.round(g.solarFactor() * 100) + '%' : 'Night: solar panels idle') + '</div>'; }
+    if (spec === 'power') { const P = g.power; return '<h4>Power grid</h4><p><b>Stored ' + (P.stored / 1000).toFixed(1) + ' / ' + (P.storeCap / 1000).toFixed(0) + ' MJ</b> in the Hub (1 MJ of its own + generator batteries + battery buildings).</p><p>Generation ' + fmtP(P.gen) + ' · Demand ' + fmtP(P.demand) + ' · Capacity ' + fmtP(P.cap) + '</p><p>Stored ' + (P.stored / 1000).toFixed(1) + ' / ' + (P.storeCap / 1000).toFixed(0) + ' MJ. Generators keep running until storage is full, then only cover demand.</p><p>Satisfaction ' + Math.round(P.sat * 100) + '%. When production and storage cannot cover demand, machines slow down.</p><div class="meta">' + (g.solarFactor() > 0 ? 'Daytime: solar at ' + Math.round(g.solarFactor() * 100) + '%' : 'Night: solar panels idle') + '</div>'; }
     if (spec === 'threat') { const t = g.threat, c = THREAT[t.level]; return '<h4>Monster threat: ' + c.name + '</h4><p>' + esc(c.desc) + '</p><p>Raids repelled ' + t.survived + ' · bosses slain ' + t.bosses + ' · hives left ' + g.nests.length + '</p><p>' + (!t.armed && !g.raidsReady() ? '<b>Raids have not started yet:</b> they begin a few minutes after you research Military I. ' : '') + 'Every fifth raid is led by a boss. Raids grow with time and with the size of your factory.</p><div class="meta">Change the threat level in Menu → Settings.</div>'; }
     if (spec === 'research') { const id = g.research.current; if (!id) return '<h4>No active research</h4><p>Open the tech tree (T) and pick a technology. Labs need research packs on belts.</p>'; const t = TECHS[id]; return '<h4>' + esc(t.name) + '</h4><p>' + esc(t.desc) + '</p><p>' + g.research.progress + ' / ' + g.techCount(id) + ' units · each needs ' + t.packs.map(p => iconImg(p, 16)).join('') + ' · ' + t.time + 's</p>' + (g.research.queue.length ? '<div class="meta">Queued: ' + g.research.queue.map(q => esc(TECHS[q].name)).join(', ') + '</div>' : ''); }
     const [kind, id] = spec.split(':');
@@ -5514,7 +5501,7 @@ class App {
     $('#pw-txt').textContent = fmtP(P.demand) + ' / ' + fmtP(P.cap);
     const bar = $('#pw-bar'); const frac = P.cap > 0 ? Math.min(1, P.demand / P.cap) : (P.demand > 0 ? 1 : 0);
     bar.style.width = (frac * 100).toFixed(1) + '%'; bar.style.background = P.sat < 0.999 && P.demand > 0 ? 'var(--bad)' : frac > 0.85 ? 'var(--warn)' : 'var(--good)';
-    $('#pw-sat').textContent = P.demand > 0 && P.sat < 0.999 ? '· ' + Math.round(P.sat * 100) + '% satisfied' : P.storeCap > 0 ? '· ' + Math.round(P.stored / P.storeCap * 100) + '% stored' : '';
+    $('#pw-sat').textContent = P.demand > 0 && P.sat < 0.999 ? '· ' + Math.round(P.sat * 100) + '% satisfied' : P.storeCap > 0 ? '· ' + (P.stored / 1000).toFixed(P.storeCap < 10000 ? 1 : 0) + ' / ' + (P.storeCap / 1000).toFixed(0) + ' MJ stored' : '';
     // research
     const id = g.research.current;
     if (id) { const t = TECHS[id]; $('#rs-lbl').textContent = 'Researching · ' + Math.floor(g.research.progress / g.techCount(id) * 100) + '%'; $('#rs-txt').textContent = t.name; $('#rs-bar').style.width = (g.research.progress / t.count * 100) + '%'; }
@@ -5635,6 +5622,7 @@ class App {
     window.addEventListener('pointerup', (e) => this.onUp(e));
     cv.addEventListener('wheel', (e) => { e.preventDefault(); if (!this.g) return; const f = Math.pow(1.0015, -e.deltaY); this.zoomAt(e.offsetX, e.offsetY, f); }, { passive: false });
     window.addEventListener('keydown', (e) => this.onKey(e));
+    const vv = $('#game-ver'); if (vv) vv.textContent = 'Version ' + GAME_VERSION;
     window.addEventListener('keyup', (e) => { this.keys[e.code] = false; if ((e.key === 'Shift') && this.dragging && this.dragging.select) this.finishSelect(); });
     window.addEventListener('blur', () => { this.keys = {}; });
     this.initResizers();
@@ -6205,7 +6193,7 @@ class App {
       case 'generator': {
         h += '<div class="sec"><h4>Fuel · takes ' + fuelText(e.type) + '</h4><div class="slots">' + (Object.entries(e.fuel).map(([k, n]) => this.slot(k, n)).join('') || '<div class="slot empty">' + iconImg(e.type === 'fusion_reactor' ? 'energy_cell' : 'coal', 30) + '<b>0</b></div>') + '</div></div>';
         h += '<div class="sec"><h4>Load</h4><div class="prog"><i style="width:' + ((e.load || 0) * 100).toFixed(1) + '%"></i></div></div>';
-        kv.push(['Output', fmtP((e.load || 0) * b.gen) + ' / ' + fmtP(b.gen)], ['Fuel efficiency', Math.round(b.eff * 100) + '%'], ['Accepts', fuelText(e.type)]);
+        kv.push(['Output', fmtP((e.load || 0) * b.gen) + ' / ' + fmtP(b.gen)], ['Battery', '+' + ((b.store || 0) / 1000) + ' MJ in the Hub'], ['Fuel efficiency', Math.round(b.eff * 100) + '%'], ['Accepts', fuelText(e.type)]);
         break;
       }
       case 'solar': kv.push(['Output now', fmtP(b.gen * g.solarFactor())], ['Peak', fmtP(b.gen)]); break;
@@ -6472,7 +6460,7 @@ class App {
   menuHTML() {
     const g = this.g;
     let th = '<div class="themes">' + Object.entries(THEMES).map(([k, t]) => '<button class="theme' + (g.theme === k ? ' on' : '') + '" data-m="theme" data-v="' + k + '"' + (g.themes[k] || g.sandbox ? '' : ' disabled title="Unlocked by a milestone"') + '><i style="background:' + t.accent + '"></i>' + esc(t.name) + '</button>').join('') + '</div>';
-    return '<div style="display:grid;gap:8px"><button class="btn pri" data-m="resume">Resume</button>' + (g.mode !== 'challenge' ? '<button class="btn" data-m="save">Save game…</button>' : '') + '<button class="btn" data-m="load">Load game…</button><button class="btn" data-m="export">Export / import save…</button>' + (g.mode === 'sandbox' ? '<button class="btn" data-m="testraid">Send a test raid</button><button class="btn" data-m="testboss">Send a boss</button>' : '') + '<button class="btn" data-m="settings">Settings</button><button class="btn" data-m="help">How to play</button><button class="btn danger" data-m="quit">Quit to title' + (g.mode !== 'challenge' ? ' (autosaves)' : '') + '</button></div><div class="sec" style="margin-top:18px"><h4>Factory theme (cosmetic)</h4>' + th + '</div><p style="color:var(--ink3);font-size:12.5px;margin-top:14px">Play time ' + fmtT(g.time) + ' · ' + g.ents.size + ' buildings · ' + ({ standard: 'Standard', sandbox: 'Sandbox', challenge: 'Challenge' }[g.mode]) + ' mode · seed ' + g.seed + '</p>';
+    return '<div style="text-align:right;color:var(--ink3);font-size:11.5px;margin:-6px 0 8px">Version ' + GAME_VERSION + '</div><div style="display:grid;gap:8px"><button class="btn pri" data-m="resume">Resume</button>' + (g.mode !== 'challenge' ? '<button class="btn" data-m="save">Save game…</button>' : '') + '<button class="btn" data-m="load">Load game…</button><button class="btn" data-m="export">Export / import save…</button>' + (g.mode === 'sandbox' ? '<button class="btn" data-m="testraid">Send a test raid</button><button class="btn" data-m="testboss">Send a boss</button>' : '') + '<button class="btn" data-m="settings">Settings</button><button class="btn" data-m="help">How to play</button><button class="btn danger" data-m="quit">Quit to title' + (g.mode !== 'challenge' ? ' (autosaves)' : '') + '</button></div><div class="sec" style="margin-top:18px"><h4>Factory theme (cosmetic)</h4>' + th + '</div><p style="color:var(--ink3);font-size:12.5px;margin-top:14px">Play time ' + fmtT(g.time) + ' · ' + g.ents.size + ' buildings · ' + ({ standard: 'Standard', sandbox: 'Sandbox', challenge: 'Challenge' }[g.mode]) + ' mode · seed ' + g.seed + '</p>';
   }
   savesHTML(which) {
     const slots = ['auto', '1', '2', '3'];
@@ -6508,9 +6496,9 @@ class App {
   saveSettings() { LS.set('settings', JSON.stringify(this.settings)); }
   helpHTML() {
     return '<div class="help"><div><h3>The loop</h3><ul><li>Place <b>miners</b> on deposits. Their arrow shows where items come out.</li><li>Lay <b>belts</b> (drag) from the arrow into <b>furnaces</b> and <b>assemblers</b>. Belts pointing into any side of a machine feed it.</li><li>Send finished items into the <b>Hub</b> — they pay for new buildings.</li><li>Make <b>research packs</b> and pick a technology (T). <b>Labs</b> take packs from belts, from storage containers next to them, or straight from the Hub storage.</li><li>Follow the <b>milestones</b> on the left from a single drill to the Singularity Project.</li></ul></div>' +
-      '<div><h3>Good to know</h3><ul><li>Stone furnaces and Coal Generators burn Coal or Wood from belts, Heavy Generators also take Crude Oil, and the Fusion Reactor runs on Energy Cells. A separate fuel belt is the most reliable.</li><li>Electric machines share one power grid. Generators only produce power; it is stored in the <b>Hub</b> (10 MJ) and in batteries. Four battery tiers raise the maximum: Battery Bank (8 MJ), Accumulator (30 MJ), Capacitor Array (120 MJ) and Quantum Battery (800 MJ). Build a higher tier straight over a lower one to upgrade it. When production and storage run out, everything slows down.</li><li>Click a machine to see exactly why it is not producing.</li><li>Click deposits to gather a few raw resources by hand.</li><li>Supply Ports pull items from the Hub onto a belt — great for bootstrapping.</li><li>The world is fogged: building near the edge explores further.</li></ul></div>' +
+      '<div><h3>Good to know</h3><ul><li>Stone furnaces and Coal Generators burn Coal or Wood from belts, Heavy Generators also take Crude Oil, and the Fusion Reactor runs on Energy Cells. A separate fuel belt is the most reliable.</li><li>Electric machines share one power grid, no wiring needed. All stored power is kept in the <b>Hub</b>: 1 MJ of its own, plus the built-in battery of every generator (Coal 2 MJ, Heavy 8 MJ, Fusion 50 MJ) and battery buildings. Four battery tiers raise the maximum: Battery Bank (8 MJ), Accumulator (30 MJ), Capacitor Array (120 MJ) and Quantum Battery (800 MJ). Build a higher tier straight over a lower one to upgrade it. When production and storage run out, everything slows down.</li><li>Click a machine to see exactly why it is not producing.</li><li>Click deposits to gather a few raw resources by hand.</li><li>Supply Ports pull items from the Hub onto a belt — great for bootstrapping.</li><li>The world is fogged: building near the edge explores further.</li></ul></div>' +
       '<div><h3>Controls</h3><div class="keys"><kbd>Left click / drag</kbd><span>Place, select, lay belts; drag on empty ground to pan</span><kbd>Right click</kbd><span>Remove building / cancel tool</span><kbd>Right drag</kbd><span>Remove everything you drag over</span><kbd>Middle drag</kbd><span>Pan (also WASD / arrows)</span><kbd>Shift + drag</kbd><span>Select an area</span><kbd>C / X / V</kbd><span>Copy, cut, paste (selection or the building under the cursor)</span><kbd>Del</kbd><span>Delete the selection, or the deconstruct tool</span><kbd>Wheel</kbd><span>Zoom</span><kbd>1–0, Tab, /</kbd><span>Pick building, switch category, search</span><kbd>R / Shift+R</kbd><span>Rotate</span><kbd>Q</kbd><span>Pick the building under the cursor</span><kbd>M</kbd><span>Move a building</span><kbd>B</kbd><span>Copy an area as a blueprint</span><kbd>Ctrl+C / Ctrl+V</kbd><span>Copy / paste machine settings</span><kbd>Z</kbd><span>Undo</span><kbd>T / P / I</kbd><span>Research / Statistics / Hub</span><kbd>H</kbd><span>Center on Hub</span><kbd>Space</kbd><span>Pause</span><kbd>Ctrl+S</kbd><span>Quick save (slot 1)</span></div></div>' +
-      '<div><h3>Defense</h3><ul><li>Raids only begin once you research <b>Military I</b> (needed for tier 3), and you get at least 4 minutes after that before the first one. Monsters from distant <b>hives</b> then raid your factory. Each raid is stronger; every fifth is led by a <b>boss</b>.</li><li>Six families raid you: the Swarm, Feral Beasts, Stoneborn, Oozes, the Restless Dead and Rogue Machines. New kinds join as raids grow, and each raid mixes one to three families. Watch for Tunnelers (dig under walls), Bloaters (explode), Sporecaps (heal) and Aegis Walkers (shield others): kill those first.</li><li>Thirteen bosses come in order of strength, from the Alpha Ashwolf to the Abyss Leviathan. Hover a monster in the sandbox spawner to read what it does.</li><li><b>Gun Turrets</b> take Firearm Magazines from belts, adjacent containers or the Hub. <b>Walls</b> hold monsters in turret range.</li><li>Build <b>Turret Platforms</b> into your wall lines, then click turrets onto them: the turret gains the platform’s toughness and acts as part of the wall.</li><li>Later: piercing ammo, <b>Laser Turrets</b> (power), <b>Artillery</b> (shells) and <b>Repair Stations</b>.</li><li>Destroyed buildings leave a red outline: click it, or use <b>Rebuild</b> in the top bar.</li><li>Building close to a hive provokes it. Turrets in range can destroy hives for salvage.</li><li>Change or turn off the threat in Settings.</li></ul></div>' + '<div><h3>Endgame</h3><ul><li>After the Singularity Project, research <b>Aether Refining</b>. Aetherite glows cyan near the world edge: only Electric Miners cut it, slowly, and each tile runs dry.</li><li><b>Elder Hives</b> guard every Aetherite field and send elite guardians at anything built close by. Elite monsters (cyan aura) are much tougher and also join late raids.</li><li><b>Cosmic Research Packs</b> drive endless research: every level costs 60–70% more.</li><li>The <b>Stellar Gate</b> is built in five stages from materials belted straight into it, with huge power while it assembles. Every stage triggers a siege, and ignition is three minutes of constant waves.</li></ul></div>' + '<div><h3>Logistics</h3><ul><li><b>Splitter</b>: input from behind, outputs front/left/right. Even split, priority, or per-output item filters.</li><li><b>Merger</b>: fairly combines three inputs.</li><li><b>Underground belt</b>: place an entrance, then the exit up to 4 tiles ahead in the same direction.</li><li><b>Belt crossing</b>: two lines pass straight through.</li><li><b>Pipes</b> carry Crude Oil; belts carry everything else.</li></ul></div></div>';
+      '<div><h3>Defense</h3><ul><li>Raids only begin once you research <b>Military I</b> (needed for tier 3), and you get at least 4 minutes after that before the first one. Monsters from distant <b>hives</b> then raid your factory. Each raid is stronger; every fifth is led by a <b>boss</b>.</li><li>Six families raid you: the Swarm, Feral Beasts, Stoneborn, Oozes, the Restless Dead and Rogue Machines. New kinds join as raids grow, and each raid mixes one to three families. Watch for Tunnelers (dig under walls), Bloaters (explode), Sporecaps (heal) and Aegis Walkers (shield others): kill those first.</li><li>Thirteen bosses come in order of strength, from the Alpha Ashwolf to the Abyss Leviathan. Hover a monster in the sandbox spawner to read what it does.</li><li><b>Gun Turrets</b> take Firearm Magazines from belts, adjacent containers or the Hub. <b>Walls</b> hold monsters in turret range.</li><li>Build <b>Turret Platforms</b> into your wall lines, then click turrets onto them: the turret gains the platform’s toughness and acts as part of the wall.</li><li>Later: piercing ammo, <b>Laser Turrets</b> (power), <b>Artillery</b> (shells) and <b>Repair Stations</b>.</li><li>Destroyed buildings leave a red outline: click it, or use <b>Rebuild</b> in the top bar.</li><li>Hives are where raids come from. Turrets in range can destroy them for salvage.</li><li>Change or turn off the threat in Settings.</li></ul></div>' + '<div><h3>Endgame</h3><ul><li>After the Singularity Project, research <b>Aether Refining</b>. Aetherite glows cyan near the world edge: only Electric Miners cut it, slowly, and each tile runs dry.</li><li><b>Elder Hives</b> sit by every Aetherite field and are worth a lot of salvage. Elite monsters (cyan aura) are much tougher and join late raids.</li><li><b>Cosmic Research Packs</b> drive endless research: every level costs 60–70% more.</li><li>The <b>Stellar Gate</b> is built in five stages from materials belted straight into it, with huge power while it assembles. Every stage triggers a siege, and ignition is three minutes of constant waves.</li></ul></div>' + '<div><h3>Logistics</h3><ul><li><b>Splitter</b>: input from behind, outputs front/left/right. Even split, priority, or per-output item filters.</li><li><b>Merger</b>: fairly combines three inputs.</li><li><b>Underground belt</b>: place an entrance, then the exit up to 4 tiles ahead in the same direction.</li><li><b>Belt crossing</b>: two lines pass straight through.</li><li><b>Pipes</b> carry Crude Oil; belts carry everything else.</li></ul></div></div>';
   }
   challengeComplete(ev) {
     const ch = CHALLENGES.find(c => c.id === ev.id); const key = 'best_' + ch.id; const best = +(LS.get(key) || 0);

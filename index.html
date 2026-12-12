@@ -172,7 +172,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .bsearch{flex:none;margin-left:auto;height:32px;width:160px;border-radius:9px;border:1px solid rgba(255,255,255,.07);background:rgba(0,0,0,.25);padding:0 10px;display:flex;align-items:center;gap:6px;color:var(--ink3)}
 .bsearch:focus-within{border-color:var(--acc)}
 #bsearch{border:0;background:none;outline:none;width:100%;font-size:13px;height:100%;padding:0}
-#bitems{display:flex;gap:6px;overflow-x:auto;padding:1px 1px 3px;min-height:100px;scrollbar-width:thin}
+#bitems{display:flex;flex-wrap:wrap;align-content:flex-start;gap:6px;overflow-x:hidden;overflow-y:auto;padding:1px 4px 3px 1px;height:212px;scrollbar-width:thin;overscroll-behavior:contain}
 .bitem{position:relative;flex:none;width:96px;height:100px;border-radius:12px;border:1px solid rgba(255,255,255,.07);background:radial-gradient(circle at 50% 28%,rgba(255,255,255,.08),rgba(0,0,0,.18) 70%);display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:2px;padding:7px 4px 5px;transition:transform .12s,background .12s,border-color .12s}
 .bitem>img{width:42px;height:42px;filter:drop-shadow(0 3px 4px rgba(0,0,0,.35))}
 .bitem .bc img{width:12px;height:12px}
@@ -313,6 +313,16 @@ textarea{width:100%;height:120px;background:var(--panel2);color:var(--ink);borde
 .vring{width:120px;height:120px;margin:0 auto 14px;border-radius:50%;background:radial-gradient(circle,#fff 0,#9ff8ff 14%,#3a7bd5 48%,#3b1f6e 72%,transparent 74%);box-shadow:0 0 0 7px #59636f,0 0 0 11px #8d97a3,0 0 50px rgba(79,227,224,.5);animation:vspin 6s linear infinite}
 @keyframes vspin{to{transform:rotate(360deg)}}
 
+/* resize handles for the minimap and the build menu */
+.rz{position:absolute;z-index:4;touch-action:none}
+.rz-n{left:14px;right:14px;top:-5px;height:10px;cursor:ns-resize}
+.rz-w{top:14px;bottom:14px;left:-5px;width:10px;cursor:ew-resize}
+.rz-nw{left:-6px;top:-6px;width:18px;height:18px;cursor:nwse-resize}
+.rz-n::after{content:'';position:absolute;left:50%;top:3px;width:40px;height:4px;margin-left:-20px;border-radius:3px;background:rgba(255,255,255,.22);opacity:0;transition:opacity .15s}
+.rz-w::after{content:'';position:absolute;top:50%;left:3px;height:40px;width:4px;margin-top:-20px;border-radius:3px;background:rgba(255,255,255,.22);opacity:0;transition:opacity .15s}
+#dock:hover>.rz-n::after,#mm:hover>.rz::after,.resizing .rz::after{opacity:1}
+body.resizing,body.resizing *{user-select:none}
+
 </style>
 </head>
 <body>
@@ -336,11 +346,11 @@ textarea{width:100%;height:120px;background:var(--panel2);color:var(--ink);borde
   <div id="bossbar" class="glass hidden"><div class="bb-top"><span class="bb-ic" data-ic="skull"></span><div><b id="bb-name"></b><small id="bb-sub"></small></div><span id="bb-hp"></span></div><div class="bb-bar"><i id="bb-fill"></i></div></div>
   <div id="panel" class="glass hidden"></div>
   <div class="tools glass" id="tools">
-    <button class="tbtn" data-tool="decon" aria-label="Deconstruct" data-tip="t:Deconstruct (X)|Click or drag a box to remove buildings. Resources are refunded."><span data-ic="trash"></span><kbd>X</kbd></button>
+    <button class="tbtn" data-tool="decon" aria-label="Deconstruct" data-tip="t:Deconstruct (Del)|Click or drag a box to remove buildings. Resources are refunded. Tip: hold the right mouse button and drag to remove what you pass over."><span data-ic="trash"></span><kbd>Del</kbd></button>
     <button class="tbtn" data-tool="move" aria-label="Move" data-tip="t:Move building (M)|Click a building to pick it up with its settings, then place it elsewhere."><span data-ic="move"></span><kbd>M</kbd></button>
     <button class="tbtn" data-tool="bp" aria-label="Copy area" data-tip="t:Copy area (B)|Drag a box to copy a group of buildings, then stamp copies anywhere. R rotates the copy."><span data-ic="copy"></span><kbd>B</kbd></button>
     <button class="tbtn hidden" id="spawnbtn" data-tool="spawn" aria-label="Monster spawner" data-tip="t:Monster spawner (sandbox)|Drop monsters, bosses and hives anywhere, send raids of any strength, or switch on automatic raids."><span data-ic="skull"></span><kbd>N</kbd></button>
-    <button class="tbtn" data-tool="undo" aria-label="Undo" data-tip="t:Undo (Ctrl+Z)|Undo the last building action."><span data-ic="undo"></span><kbd>Z</kbd></button>
+    <button class="tbtn" data-tool="undo" aria-label="Undo" data-tip="t:Undo (Z)|Undo the last building action."><span data-ic="undo"></span><kbd>Z</kbd></button>
     <button class="tbtn" data-tool="help" aria-label="How to play" data-tip="t:How to play (F1)|Controls and tips."><span data-ic="help"></span><kbd>F1</kbd></button>
   </div>
   <div id="spawner" class="glass hidden"></div>
@@ -523,16 +533,22 @@ defB('crossing', { name: 'Belt Crossing', cat: 'logistics', kind: 'crossing', co
 defB('pipe', { name: 'Pipe', cat: 'logistics', kind: 'belt', fluid: true, tier: 3, cost: { iron_plate: 1 }, desc: 'Directional pipe for fluids (15 units/s). Drag to lay.' });
 defB('pipe_ug', { name: 'Underground Pipe', cat: 'logistics', kind: 'ug', fluid: true, tier: 3, range: 8, cost: { iron_plate: 5, steel_plate: 1 }, desc: 'Pipe under obstacles, range 8.' });
 
-defB('coal_generator', { name: 'Coal Generator', cat: 'energy', kind: 'generator', w: 2, h: 2, gen: 500, eff: 1, buffer: 5000, cost: { iron_plate: 15, stone: 10 },
-  desc: 'Burns Coal or Wood: up to 500 kW. Runs until the grid storage is full (holds 5 MJ itself).' });
-defB('heavy_generator', { name: 'Heavy Generator', cat: 'energy', kind: 'generator', w: 3, h: 3, gen: 2000, eff: 1.5, buffer: 20000, fluidFuel: true, cost: { steel_plate: 15, stone_brick: 20, engine_component: 4 },
-  desc: 'Up to 2 MW, 50% more energy per fuel. Also burns Crude Oil from pipes. Holds 20 MJ.' });
+defB('coal_generator', { name: 'Coal Generator', cat: 'energy', kind: 'generator', w: 2, h: 2, gen: 500, eff: 1, cost: { iron_plate: 15, stone: 10 },
+  desc: 'Burns Coal or Wood: up to 500 kW. Produces what the grid uses, plus whatever fits into the Hub and your batteries.' });
+defB('heavy_generator', { name: 'Heavy Generator', cat: 'energy', kind: 'generator', w: 3, h: 3, gen: 2000, eff: 1.5, fluidFuel: true, cost: { steel_plate: 15, stone_brick: 20, engine_component: 4 },
+  desc: 'Up to 2 MW, 50% more energy per fuel. Also burns Crude Oil from pipes.' });
 defB('solar_panel', { name: 'Solar Panel', cat: 'energy', kind: 'solar', w: 2, h: 2, gen: 80, cost: { steel_plate: 5, glass: 10, electronic_circuit: 5 },
   desc: 'Free power by day: up to 80 kW. Nothing at night.' });
-defB('accumulator', { name: 'Accumulator', cat: 'energy', kind: 'accumulator', w: 2, h: 2, store: 20000, cost: { battery: 5, steel_plate: 4 },
-  desc: 'Adds 20 MJ of grid storage. Generators keep running to fill it; it covers peaks and nights.' });
-defB('fusion_reactor', { name: 'Fusion Reactor', cat: 'energy', kind: 'generator', w: 4, h: 4, gen: 25000, eff: 1, buffer: 250000, cost: { fusion_component: 8, steel_frame: 20, processing_unit: 10 },
-  desc: 'Up to 25 MW. Consumes Energy Cells. Holds 250 MJ.' });
+defB('battery_bank', { name: 'Battery Bank', cat: 'energy', kind: 'accumulator', w: 2, h: 2, store: 8000, cost: { copper_plate: 20, iron_plate: 10, copper_wire: 20 },
+  desc: 'Tier 1 storage: +8 MJ. Generators keep running to fill it, so it covers peaks and nights.' });
+defB('accumulator', { name: 'Accumulator', cat: 'energy', kind: 'accumulator', w: 2, h: 2, store: 30000, upgrades: 'battery_bank', cost: { battery: 5, steel_plate: 4 },
+  desc: 'Tier 2 storage: +30 MJ. Can be built straight over a Battery Bank to upgrade it.' });
+defB('capacitor_array', { name: 'Capacitor Array', cat: 'energy', kind: 'accumulator', w: 2, h: 2, store: 120000, upgrades: 'accumulator', cost: { battery: 10, advanced_circuit: 6, steel_frame: 4 },
+  desc: 'Tier 3 storage: +120 MJ. Can be built straight over an Accumulator to upgrade it.' });
+defB('quantum_battery', { name: 'Quantum Battery', cat: 'energy', kind: 'accumulator', w: 3, h: 3, store: 800000, cost: { energy_cell: 12, quantum_processor: 4, steel_frame: 12 },
+  desc: 'Tier 4 storage: +800 MJ in one block.' });
+defB('fusion_reactor', { name: 'Fusion Reactor', cat: 'energy', kind: 'generator', w: 4, h: 4, gen: 25000, eff: 1, cost: { fusion_component: 8, steel_frame: 20, processing_unit: 10 },
+  desc: 'Up to 25 MW. Consumes Energy Cells.' });
 
 defB('container', { name: 'Storage Container', cat: 'storage', kind: 'container', cap: 200, cost: { wood: 8, iron_plate: 4 },
   desc: 'Buffers up to 200 items (adjustable). Outputs to the front when enabled.' });
@@ -540,7 +556,7 @@ defB('delivery_port', { name: 'Delivery Port', cat: 'storage', kind: 'port_in', 
   desc: 'Teleports any delivered item into your Hub storage.' });
 defB('supply_port', { name: 'Supply Port', cat: 'storage', kind: 'port_out', rate: 4, cost: { iron_plate: 10, iron_gear: 5, copper_plate: 5 },
   desc: 'Pulls a chosen item from Hub storage onto the belt in front (4/s).' });
-defB('hub', { name: 'Hub', cat: 'storage', kind: 'hub', w: 3, h: 3, hidden: true, desc: 'Your headquarters. Everything delivered here can be used for construction.' });
+defB('hub', { name: 'Hub', cat: 'storage', kind: 'hub', w: 3, h: 3, hidden: true, store: 10000, desc: 'Your headquarters. Everything delivered here can be used for construction. It also stores 10 MJ of power.' });
 
 defB('stellar_gate', { name: 'Stellar Gate', cat: 'research', kind: 'gate', w: 5, h: 5, hp: 15000, unique: true, cost: { steel_frame: 40, processing_unit: 30, stone_brick: 200 },
   desc: 'The final megaproject. Built in five stages from materials that must arrive by belt (the Hub cannot hand them over directly). Every stage drains huge power while it assembles, and the hives answer each one with a siege.' });
@@ -589,6 +605,7 @@ defT('military_1', 1, 'Military I', { req: ['automation'], count: 10, packs: ['b
 defT('masonry', 1, 'Masonry', { req: ['automation'], count: 10, packs: ['basic_pack'], time: 5, unlocks: ['container', 'delivery_port'], recipes: ['stone_brick', 'glass'], desc: 'Bricks, glass from sand, and storage.' });
 defT('logistics', 1, 'Logistics', { req: ['automation'], count: 15, packs: ['basic_pack'], time: 5, unlocks: ['splitter', 'merger', 'underground', 'crossing'], desc: 'Splitters, mergers, crossings and underground belts.' });
 defT('mining_1', 1, 'Mining Efficiency I', { req: ['masonry'], count: 30, packs: ['basic_pack'], time: 6, bonus: { mining: 0.25 }, desc: '+25% mining speed.' });
+defT('energy_storage', 2, 'Energy Storage', { req: ['steel'], count: 25, packs: ['basic_pack', 'industrial_pack'], time: 8, unlocks: ['battery_bank'], desc: 'Battery Banks: store power beyond the 10 MJ the Hub holds.' });
 defT('steel', 2, 'Steel Processing', { req: ['masonry'], count: 30, packs: ['basic_pack'], time: 8, recipes: ['steel_plate', 'industrial_pack'], desc: 'Steel from iron plates and coal, plus Industrial Research Packs.' });
 defT('fast_belts', 2, 'Fast Belts', { req: ['logistics', 'steel'], count: 30, packs: ['basic_pack', 'industrial_pack'], time: 10, unlocks: ['fast_belt', 'fast_underground'], desc: 'Double belt throughput.' });
 defT('heavy_power', 3, 'Heavy Generators', { req: ['structural'], count: 40, packs: ['basic_pack', 'industrial_pack'], time: 10, unlocks: ['heavy_generator'], desc: '2 MW generators with better fuel efficiency.' });
@@ -607,12 +624,12 @@ defT('motors', 4, 'Electric Motors', { req: ['advanced_electronics'], count: 80,
 defT('advanced_research', 4, 'Advanced Research', { req: ['motors', 'batteries'], count: 100, packs: ['industrial_pack', 'electronics_pack'], time: 15, recipes: ['advanced_pack'], desc: 'Advanced Research Packs.' });
 defT('express_belts', 4, 'Express Belts', { req: ['fast_belts', 'advanced_research'], count: 80, packs: ['industrial_pack', 'electronics_pack', 'advanced_pack'], time: 15, unlocks: ['express_belt', 'express_underground'], desc: 'Triple belt throughput.' });
 defT('production_2', 4, 'Production Optimization II', { req: ['production_1', 'advanced_research'], count: 100, packs: ['industrial_pack', 'electronics_pack', 'advanced_pack'], time: 15, bonus: { crafting: 0.3 }, desc: '+30% crafting speed.' });
-defT('energy_cells', 4, 'Energy Cells', { req: ['advanced_research'], count: 100, packs: ['electronics_pack', 'advanced_pack'], time: 20, recipes: ['energy_cell'], desc: 'High-density energy storage.' });
+defT('energy_cells', 4, 'Energy Cells', { req: ['advanced_research'], count: 100, packs: ['electronics_pack', 'advanced_pack'], unlocks: ['capacitor_array'], time: 20, recipes: ['energy_cell'], desc: 'High-density energy storage.' });
 defT('processing', 5, 'Processing Units', { req: ['advanced_research', 'electric_smelting'], count: 120, packs: ['electronics_pack', 'advanced_pack'], time: 20, recipes: ['silicon', 'processing_unit', 'high_tech_circuit'], desc: 'Silicon refining, processing units and high-tech circuits.' });
 defT('robotics', 5, 'Robotics', { req: ['advanced_research'], count: 120, packs: ['electronics_pack', 'advanced_pack'], time: 20, recipes: ['industrial_robot', 'adv_machinery'], desc: 'Industrial robots and precision machinery.' });
 defT('advanced_factory', 5, 'Advanced Factory', { req: ['processing', 'robotics'], count: 150, packs: ['electronics_pack', 'advanced_pack'], time: 20, unlocks: ['advanced_factory'], desc: 'The endgame production building.' });
 defT('hightech_research', 5, 'High-Tech Research', { req: ['processing', 'robotics', 'energy_cells'], count: 150, packs: ['electronics_pack', 'advanced_pack'], time: 20, recipes: ['research_module'], bonus: { lab: 0.5 }, desc: 'Industrial Research Modules. +50% lab speed.' });
-defT('quantum', 6, 'Quantum Computing', { req: ['hightech_research', 'advanced_factory'], count: 60, packs: ['advanced_pack', 'research_module'], time: 30, recipes: ['quantum_processor'], desc: 'Quantum processors.' });
+defT('quantum', 6, 'Quantum Computing', { req: ['hightech_research', 'advanced_factory'], count: 60, packs: ['advanced_pack', 'research_module'], unlocks: ['quantum_battery'], time: 30, recipes: ['quantum_processor'], desc: 'Quantum processors.' });
 defT('fusion', 6, 'Fusion Energy', { req: ['hightech_research', 'advanced_factory'], count: 80, packs: ['advanced_pack', 'research_module'], time: 30, unlocks: ['fusion_reactor'], recipes: ['fusion_component'], desc: 'Fusion components and the Fusion Reactor.' });
 defT('singularity', 6, 'Singularity Project', { req: ['quantum', 'fusion'], count: 100, packs: ['advanced_pack', 'research_module'], time: 30, recipes: ['supercomputer', 'automation_core'], desc: 'Supercomputers and Advanced Automation Cores: the final goal.' });
 
@@ -863,7 +880,7 @@ class Game {
     this.aeth = {}; this.gateBest = 0; // Aetherite left per mined tile; best Stellar Gate stage reached
     this.bonus = { mining: 0, crafting: 0, lab: 0, damage: 0 };
     this.unlockedB = {}; this.unlockedR = {};
-    this.power = { sat: 1, demand: 0, lastDemand: 0, gen: 0, cap: 0, stored: 0, storeCap: 0, solar: 0 };
+    this.power = { sat: 1, demand: 0, lastDemand: 0, gen: 0, cap: 0, stored: 0, storeCap: 0, solar: 0 }; this.hubE = 0; // energy held by the Hub
     this._demandAcc = 0;
     this.milestoneIdx = 0; this.milestonesDone = {}; this.themes = { standard: 1 }; this.theme = 'standard';
     this.events = []; // for UI: {type, ...}
@@ -1062,7 +1079,7 @@ class Game {
         e.inv = {}; e.out = {}; e.progress = 0; e.crafting = false; e.util = 0; e._wt = 0; e.prodAcc = 0; if (b.burner) { e.fuel = {}; e.burn = 0; } break;
       case 'recycler': e.inv = {}; e.out = {}; e.acc = {}; e.progress = 0; e.crafting = null; e.util = 0; e._wt = 0; break;
       case 'lab': e.inv = {}; e.progress = 0; e.crafting = false; e.util = 0; e._wt = 0; break;
-      case 'generator': e.fuel = {}; e.burn = 0; e.energy = 0; e.load = 0; e.util = 0; e._wt = 0; break;
+      case 'generator': e.fuel = {}; e.burn = 0; e.load = 0; e.util = 0; e._wt = 0; break;
       case 'solar': e.util = 0; break;
       case 'accumulator': e.stored = 0; break;
       case 'container': e.store = {}; e.cap = s.cap || b.cap; e.outOn = s.outOn != null ? s.outOn : true; e.filter = s.filter || null; e.rr = 0; break;
@@ -1620,8 +1637,8 @@ class Game {
     return 0.55 + (t - 0.94) / 0.06 * 0.0;
   }
 
-  // Grid model: generators run at full output until the grid's energy storage is full
-  // (each generator has an internal buffer; accumulators add more). Demand is served from
+  // Grid model: generators only produce. Energy is stored in the Hub (10 MJ) and in batteries;
+  // generators run to cover demand plus whatever still fits into storage. Demand is served from
   // production first and from storage when production falls short.
   updatePower(dt) {
     const P = this.power;
@@ -1632,13 +1649,12 @@ class Game {
     for (const e of this.lists.machines) {
       const b = BUILDINGS[e.type];
       if (e.kind === 'generator') {
-        if (e.energy == null) e.energy = 0;
-        stores.push(e); E += e.energy; C += b.buffer;
         const has = e.burn > 0 || Object.keys(e.fuel).some(k => e.fuel[k] > 0);
         if (has) { genCap += b.gen; gens.push(e); } else e.load = 0;
       } else if (e.kind === 'solar') solar += b.gen * sf;
       else if (e.kind === 'accumulator') { stores.push(e); E += e.stored; C += b.store; }
     }
+    const HUB = BUILDINGS.hub.store; E += this.hubE; C += HUB;
     const room = Math.max(0, C - E) / dt;                    // kW needed to top storage up this tick
     const genOut = Math.min(genCap, Math.max(0, D + room - solar)); // generators fill demand + storage
     const produced = solar + genOut;
@@ -1660,7 +1676,8 @@ class Game {
       }
     }
     // spread stored energy over generator buffers and accumulators by capacity
-    for (const e of stores) { const cap = e.kind === 'accumulator' ? BUILDINGS[e.type].store : BUILDINGS[e.type].buffer; const v = C > 0 ? E2 * cap / C : 0; if (e.kind === 'accumulator') e.stored = v; else e.energy = v; }
+    for (const e of stores) e.stored = C > 0 ? E2 * BUILDINGS[e.type].store / C : 0;
+    this.hubE = C > 0 ? E2 * HUB / C : 0;
     P.demand = D; P.gen = produced; P.cap = genCap + solar; P.solar = solar;
     P.stored = E2; P.storeCap = C; P.charge = Math.max(0, (E2 - E) / dt); P.discharge = Math.max(0, (E - E2) / dt);
     P.sat = D > 0 ? Math.max(0, Math.min(1, delivered / D)) : (genCap + solar + E2 > 0 ? 1 : 0);
@@ -1744,7 +1761,7 @@ class Game {
       inv: this.inv, delivered: this.delivered, totalProd: this.totalProd, totalCons: this.totalCons,
       research: this.research, milestoneIdx: this.milestoneIdx, milestonesDone: this.milestonesDone, themes: this.themes, theme: this.theme,
       nextId: this.nextId, ents, rev0: this.revealed[0], rev, everPower: !!this._everPower, handMined: this.handMined,
-      challengeDone: this.challengeDone, challengeTime: this.challengeTime, aeth: this.aeth, gateBest: this.gateBest, mil: 1, statHist: this.statHist.slice(-120), powerHist: this.powerHist.slice(-120),
+      challengeDone: this.challengeDone, challengeTime: this.challengeTime, aeth: this.aeth, gateBest: this.gateBest, mil: 1, hubE: this.hubE, statHist: this.statHist.slice(-120), powerHist: this.powerHist.slice(-120),
       ...this.saveCombat(),
     };
   }
@@ -1763,7 +1780,7 @@ class Game {
     g.research.queue = (d.research.queue || []).filter(q => TECHS[q] && !g.research.done[q]);
     const lv = (d.research && d.research.levels) || {};
     for (const id in lv) if (TECHS[id] && TECHS[id].repeat) { g.research.levels[id] = lv[id]; if (TECHS[id].bonus) for (const k in TECHS[id].bonus) g.bonus[k] += TECHS[id].bonus[k] * lv[id]; }
-    g.aeth = d.aeth || {}; g.gateBest = d.gateBest || 0;
+    g.aeth = d.aeth || {}; g.gateBest = d.gateBest || 0; g.hubE = d.hubE || 0;
     if (!d.mil && g.research.done.automation) g.completeTech('military_1', true); // older saves already had their defences
     for (const k in g.aeth) if (g.aeth[k] <= 0 && g.world.res[k] === 8) g.world.res[k] = 0;
     let p = 0, v = d.rev0;
@@ -2401,7 +2418,7 @@ Object.assign(Game.prototype, {
     if (T.rocket) {
       const side = (e.alt = !e.alt) ? 0.25 : -0.25;
       this.proj.push({ k: 'rocket', x: cx + Math.cos(e.ang) * 0.6 - Math.sin(e.ang) * side, y: cy + Math.sin(e.ang) * 0.6 + Math.cos(e.ang) * side, a: e.ang + (side > 0 ? 0.35 : -0.35), sp: 3, tx: tg.x, ty: tg.y, tid: e.tg ? tg.id : 0, dmg: T.dmg * dmgMul, r: T.splash });
-      this.fx.push({ k: 'muzzle', x: cx + Math.cos(e.ang) * 0.9, y: cy + Math.sin(e.ang) * 0.9, a: e.ang });
+      this.fx.push({ k: 'muzzle', x: cx + Math.cos(e.ang) * 0.9, y: cy + Math.sin(e.ang) * 0.9, a: e.ang, rocket: 1 });
       e.status = 'working'; return true;
     }
     if (T.blast) {
@@ -2412,7 +2429,7 @@ Object.assign(Game.prototype, {
       const dmg = AMMO_DMG[e.shotType] * dmgMul;
       if (e.tg) { this.hurtEnemy(tg, dmg, e.shotType === 'piercing_ammo' ? 0.5 : 0); if (tg.hp <= 0) e.kills = (e.kills || 0) + 1; } else this.hurtNest(tg, dmg);
       const side = (e.alt = !e.alt) ? 0.18 : -0.18;
-      this.fx.push({ k: 'tracer', x0: cx + Math.cos(e.ang) * 0.9 - Math.sin(e.ang) * side, y0: cy + Math.sin(e.ang) * 0.9 + Math.cos(e.ang) * side, x1: tg.x + (this.crand() - 0.5) * 0.3, y1: tg.y + (this.crand() - 0.5) * 0.3, pierce: e.shotType === 'piercing_ammo' });
+      this.fx.push({ k: 'tracer', x0: cx + Math.cos(e.ang) * 0.9 - Math.sin(e.ang) * side, y0: cy + Math.sin(e.ang) * 0.9 + Math.cos(e.ang) * side, x1: tg.x + (this.crand() - 0.5) * 0.3, y1: tg.y + (this.crand() - 0.5) * 0.3, pierce: e.shotType === 'piercing_ammo', heavy: e.type === 'gun_turret' ? 1 : 0 });
     }
     e.status = 'working'; return true;
   },
@@ -3394,12 +3411,13 @@ class Renderer {
     const fn = BDRAW[e.type] || BDRAW._generic;
     if (z < 26 && !ghost && !NOCACHE[b.kind]) {
       const zq = Math.pow(2, Math.ceil(Math.log2(z) * 3) / 3);
-      const key = e.type + '|' + e.dir + '|' + th.accent + '|' + zq.toFixed(2) + '|' + (e.status === 'working' ? 1 : 0);
+      const lvl = b.kind === 'accumulator' && e.stored != null ? Math.round(Math.min(1, e.stored / b.store) * 8) / 8 : 0; // battery charge, in eighths
+      const key = e.type + '|' + e.dir + '|' + th.accent + '|' + zq.toFixed(2) + '|' + (e.status === 'working' ? 1 : 0) + '|' + lvl;
       let spr = this.spriteCache[key];
       if (!spr) {
         spr = document.createElement('canvas'); spr.width = Math.ceil(w * zq) + 2; spr.height = Math.ceil(h * zq) + 2;
         const sc = spr.getContext('2d'); sc.scale(zq, zq);
-        fn(sc, { type: e.type, dir: e.dir, status: e.status === 'working' ? 'working' : 'idle', load: e.status === 'working' ? 1 : 0, stored: 0 }, 0, th, w, h);
+        fn(sc, { type: e.type, dir: e.dir, status: e.status === 'working' ? 'working' : 'idle', load: e.status === 'working' ? 1 : 0, stored: lvl * (b.store || 0) }, 0, th, w, h);
         this.spriteCache[key] = spr;
       }
       c.drawImage(spr, 0, 0, spr.width / zq, spr.height / zq);
@@ -3446,7 +3464,7 @@ class Renderer {
     const c = cv.getContext('2d'); const sz = Math.max(b.w, b.h);
     const z = (S - 6) / Math.max(sz, 1.25);
     const ox = (S - b.w * z) / 2, oy = (S - b.h * z) / 2;
-    const e = { type, kind: b.kind, w: b.w, h: b.h, dir: 0, x: 0, y: 0, items: [], _curve: -1, role: 'in', pair: 1, tier: b.tier, fluid: b.fluid, outOn: true, stored: 3000 };
+    const e = { type, kind: b.kind, w: b.w, h: b.h, dir: 0, x: 0, y: 0, items: [], _curve: -1, role: 'in', pair: 1, tier: b.tier, fluid: b.fluid, outOn: true, stored: b.store ? b.store * 0.65 : 3000 };
     this.drawEntity(c, e, ox, oy, z < 14 ? 14 : z, 0.6, THEMES.standard, true);
     this.buildingIcons[type] = cv.toDataURL(); return this.buildingIcons[type];
   }
@@ -3657,9 +3675,41 @@ const BDRAW = {
     for (let i = 1; i < 4; i++) { c.moveTo(0.12, 0.12 + i * (h - 0.26) / 4); c.lineTo(w - 0.12, 0.12 + i * (h - 0.26) / 4); } c.stroke();
     c.fillStyle = 'rgba(255,255,255,0.12)'; c.beginPath(); c.moveTo(0.12, 0.12); c.lineTo(0.9, 0.12); c.lineTo(0.12, 0.9); c.fill();
   },
+  battery_bank(c, e, ph, th, w, h) {
+    body(c, w, h, '#5a5146', '#3c352d');
+    const k = e.stored != null ? Math.min(1, e.stored / BUILDINGS[e.type].store) : 0;
+    for (let i = 0; i < 3; i++) {
+      const x = 0.24 + i * 0.52;
+      c.fillStyle = '#26221d'; rrect(c, x, 0.32, 0.4, h - 0.8, 0.06); c.fill();
+      const hh = (h - 0.9) * k; c.fillStyle = '#f2b33d'; rrect(c, x + 0.05, 0.37 + (h - 0.9) - hh, 0.3, hh, 0.04); c.fill();
+      c.fillStyle = i % 2 ? '#d9534f' : '#c8ced8'; c.fillRect(x + 0.12, 0.22, 0.16, 0.1);
+    }
+  },
+  capacitor_array(c, e, ph, th, w, h) {
+    body(c, w, h, '#3a4a5c', '#273443');
+    const k = e.stored != null ? Math.min(1, e.stored / BUILDINGS[e.type].store) : 0;
+    for (let i = 0; i < 4; i++) {
+      const cx = 0.55 + (i % 2) * 0.9, cy = 0.55 + Math.floor(i / 2) * 0.8;
+      c.fillStyle = '#1b232c'; c.beginPath(); c.arc(cx, cy, 0.33, 0, 7); c.fill();
+      c.strokeStyle = '#6fc0ff'; c.lineWidth = 0.07; c.beginPath(); c.arc(cx, cy, 0.25, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); c.stroke();
+      glowDot(c, cx, cy, 0.22, 'rgba(111,192,255,0.8)', 0.25 + 0.6 * k);
+      c.fillStyle = '#c8ced8'; c.beginPath(); c.arc(cx, cy, 0.07, 0, 7); c.fill();
+    }
+  },
+  quantum_battery(c, e, ph, th, w, h) {
+    body(c, w, h, '#2c2f45', '#1d1f30', 0.28);
+    const k = e.stored != null ? Math.min(1, e.stored / BUILDINGS[e.type].store) : 0, cx = w / 2, cy = h / 2 - 0.12;
+    c.fillStyle = '#12131f'; c.beginPath(); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + Math.PI / 6; c.lineTo(cx + Math.cos(a) * 1.05, cy + Math.sin(a) * 1.05); } c.closePath(); c.fill();
+    glowDot(c, cx, cy, 1.0, 'rgba(160,120,255,0.75)', 0.2 + 0.7 * k);
+    c.save(); c.translate(cx, cy); c.rotate(ph * 0.6);
+    c.strokeStyle = 'rgba(200,180,255,0.8)'; c.lineWidth = 0.05; for (let i = 0; i < 3; i++) { c.beginPath(); c.ellipse(0, 0, 0.75, 0.25, i * Math.PI / 3, 0, 7); c.stroke(); }
+    c.restore();
+    c.fillStyle = '#f0e6ff'; c.beginPath(); c.arc(cx, cy, 0.13 + 0.08 * k, 0, 7); c.fill();
+    c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(0.3, h - 0.42, w - 0.6, 0.12); c.fillStyle = '#a06cff'; c.fillRect(0.3, h - 0.42, (w - 0.6) * k, 0.12);
+  },
   accumulator(c, e, ph, th, w, h) {
     body(c, w, h, '#4b5563', '#343b46');
-    const k = e.stored != null ? e.stored / BUILDINGS.accumulator.store : 0;
+    const k = e.stored != null ? Math.min(1, e.stored / BUILDINGS[e.type].store) : 0;
     for (let i = 0; i < 2; i++) {
       const x = 0.3 + i * 0.75;
       c.fillStyle = '#1f242b'; rrect(c, x, 0.28, 0.55, h - 0.75, 0.08); c.fill();
@@ -4935,13 +4985,24 @@ function drawBurrow(c, e, x, y, z, t, r) {
 
 // ===================== AUDIO (synthesized, no assets) =====================
 class SoundSys {
-  constructor() { this.ctx = null; this.vol = { music: 0.45, sfx: 0.6, ambient: 0.35 }; this.last = {}; }
+  constructor() { this.ctx = null; this.vol = { music: 0.05, sfx: 0.6, ambient: 0.35 }; this.last = {}; }
   init() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
     try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
     const c = this.ctx;
     this.master = c.createGain(); this.master.connect(c.destination); this.master.gain.value = 0.8;
-    this.sfxG = c.createGain(); this.sfxG.connect(this.master);
+    this.sfxG = c.createGain();
+    const comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.knee.value = 8; comp.ratio.value = 5; comp.attack.value = 0.002; comp.release.value = 0.18;
+    this.sfxG.connect(comp); comp.connect(this.master);
+    // weapons go through their own bus with a short outdoor echo so shots feel big
+    this.wpn = c.createGain(); this.wpn.connect(this.sfxG);
+    const er = c.createConvolver(); const el = (c.sampleRate * 0.9) | 0, eb = c.createBuffer(2, el, c.sampleRate);
+    for (let ch = 0; ch < 2; ch++) { const d = eb.getChannelData(ch); for (let i = 0; i < el; i++) { const u = i / el; d[i] = (Math.random() * 2 - 1) * Math.pow(1 - u, 4) * (u < 0.02 ? 0.3 : 1); } }
+    er.buffer = eb; const eg = c.createGain(); eg.gain.value = 0.35; this.wpn.connect(er); er.connect(eg); eg.connect(this.sfxG);
+    // cached noise: white and brown
+    const nl = c.sampleRate * 2; this.white = c.createBuffer(1, nl, c.sampleRate); this.brown = c.createBuffer(1, nl, c.sampleRate);
+    { const w = this.white.getChannelData(0), b = this.brown.getChannelData(0); let l = 0; for (let i = 0; i < nl; i++) { const r = Math.random() * 2 - 1; w[i] = r; l = (l + 0.02 * r) / 1.02; b[i] = l * 3.5; } }
+    this.dist = c.createWaveShaper(); { const k = 18, n = 1024, cv = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i * 2 / n - 1; cv[i] = (1 + k) * x / (1 + k * Math.abs(x)); } this.dist.curve = cv; } this.dist.connect(this.wpn);
     this.musG = c.createGain(); this.musG.connect(this.master);
     this.ambG = c.createGain(); this.ambG.connect(this.master);
     const verb = c.createConvolver(); const len = c.sampleRate * 2.5, buf = c.createBuffer(2, len, c.sampleRate);
@@ -4965,9 +5026,39 @@ class SoundSys {
     const g = c.createGain(); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     n.connect(f); f.connect(g); g.connect(this.sfxG); n.start(t);
   }
+  // one noise burst through a filter, with an attack/decay envelope; filter freq can sweep
+  burst(o) {
+    const c = this.ctx, t = c.currentTime + (o.delay || 0);
+    const n = c.createBufferSource(); n.buffer = o.brown ? this.brown : this.white; n.playbackRate.value = o.rate || 1;
+    const f = c.createBiquadFilter(); f.type = o.type || 'bandpass'; f.frequency.setValueAtTime(o.f0, t); if (o.f1) f.frequency.exponentialRampToValueAtTime(o.f1, t + (o.sweep || o.dur)); f.Q.value = o.q || 0.8;
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(o.gain, t + (o.att || 0.002)); g.gain.exponentialRampToValueAtTime(0.0001, t + o.dur);
+    n.connect(f); f.connect(g); g.connect(o.out || this.wpn); n.start(t, Math.random() * Math.max(0, 1.9 - o.dur)); n.stop(t + o.dur + 0.05);
+  }
+  // pitched thump: an oscillator gliding down, for the body and low end of shots and blasts
+  thump(o) {
+    const c = this.ctx, t = c.currentTime + (o.delay || 0);
+    const osc = c.createOscillator(), g = c.createGain(); osc.type = o.wave || 'sine';
+    osc.frequency.setValueAtTime(o.f0, t); osc.frequency.exponentialRampToValueAtTime(o.f1, t + o.dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(o.gain, t + (o.att || 0.003)); g.gain.exponentialRampToValueAtTime(0.0001, t + o.dur);
+    osc.connect(g); g.connect(o.out || this.wpn); osc.start(t); osc.stop(t + o.dur + 0.05);
+  }
+  // flamethrower: one looping roar kept alive while fire keeps coming
+  flameRoar() {
+    const c = this.ctx, t = c.currentTime;
+    if (!this.flameG) {
+      const n = c.createBufferSource(); n.buffer = this.brown; n.loop = true;
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
+      const n2 = c.createBufferSource(); n2.buffer = this.white; n2.loop = true; const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2600; bp.Q.value = 0.7; const g2 = c.createGain(); g2.gain.value = 0.18;
+      this.flameG = c.createGain(); this.flameG.gain.value = 0;
+      n.connect(lp); lp.connect(this.flameG); n2.connect(bp); bp.connect(g2); g2.connect(this.flameG); this.flameG.connect(this.wpn); n.start(); n2.start();
+      this.flameLfo = lp;
+    }
+    this.flameG.gain.cancelScheduledValues(t); this.flameG.gain.setTargetAtTime(0.55, t, 0.04); this.flameG.gain.setTargetAtTime(0, t + 0.16, 0.12);
+    this.flameLfo.frequency.setTargetAtTime(700 + Math.random() * 600, t, 0.05);
+  }
   play(name) {
     if (!this.ctx) return; const now = performance.now();
-    const gap = { gun: 70, laser: 90, cannon: 250, boom: 120, splat: 60, siren: 3000, roar: 1500, zap: 120, hit: 90, place: 40, remove: 40, click: 30, mine: 60, craft: 140, error: 200, research: 500, milestone: 800, rotate: 40, pick: 60 }[name] || 50;
+    const gap = { smg: 55, rocket: 140, tesla: 110, flame: 40, thunder: 400, quake: 200, gun: 70, laser: 90, cannon: 250, boom: 120, splat: 60, siren: 3000, roar: 1500, zap: 120, hit: 90, place: 40, remove: 40, click: 30, mine: 60, craft: 140, error: 200, research: 500, milestone: 800, rotate: 40, pick: 60 }[name] || 50;
     if (this.last[name] && now - this.last[name] < gap) return; this.last[name] = now;
     switch (name) {
       case 'place': this.tone(220, 0.12, 'triangle', 0.25); this.noise(0.08, 900, 2, 0.15); this.tone(440, 0.08, 'sine', 0.08); break;
@@ -4979,13 +5070,67 @@ class SoundSys {
       case 'craft': this.tone(1200 + Math.random() * 200, 0.03, 'sine', 0.025); break;
       case 'error': this.tone(160, 0.15, 'sawtooth', 0.08); this.tone(150, 0.18, 'sawtooth', 0.06); break;
       case 'research': [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => this.tone(f, 0.5, 'sine', 0.12), i * 90)); break;
-      case 'gun': this.noise(0.05, 2400, 1.5, 0.12); this.tone(110, 0.05, 'square', 0.03); break;
-      case 'laser': { const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(1800, t); o.frequency.exponentialRampToValueAtTime(400, t + 0.12); g.gain.setValueAtTime(0.05, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14); o.connect(g); g.connect(this.sfxG); o.start(t); o.stop(t + 0.16); break; }
-      case 'cannon': this.noise(0.4, 180, 0.7, 0.5); this.tone(60, 0.35, 'sine', 0.25); break;
-      case 'boom': this.noise(0.6, 120, 0.6, 0.45); this.tone(45, 0.5, 'sine', 0.2); break;
+      case 'smg': { // sentry: sharp, light rifle crack
+        const p = 0.9 + Math.random() * 0.2;
+        this.burst({ f0: 5200 * p, type: 'highpass', q: 0.7, gain: 0.32, dur: 0.035 });
+        this.burst({ f0: 1700 * p, f1: 600, q: 1.1, gain: 0.42, dur: 0.11, out: this.dist });
+        this.thump({ f0: 160 * p, f1: 60, gain: 0.32, dur: 0.07 });
+        break;
+      }
+      case 'gun': { // gun turret: heavy machine-gun report with a deep punch and a spent casing
+        const p = 0.88 + Math.random() * 0.18;
+        this.burst({ f0: 4200 * p, type: 'highpass', q: 0.6, gain: 0.38, dur: 0.04 });
+        this.burst({ f0: 1100 * p, f1: 320, q: 0.9, gain: 0.6, dur: 0.18, out: this.dist });
+        this.burst({ f0: 300, type: 'lowpass', q: 0.7, gain: 0.5, dur: 0.22, brown: true });
+        this.thump({ f0: 120 * p, f1: 42, gain: 0.55, dur: 0.14 });
+        if (Math.random() < 0.35) this.thump({ f0: 4600 + Math.random() * 1500, f1: 3800, gain: 0.025, dur: 0.06, delay: 0.12 + Math.random() * 0.1, wave: 'triangle', out: this.sfxG });
+        break;
+      }
+      case 'laser': { // charged beam: bright descending zap over a low energy thump and sizzle
+        const c = this.ctx, t = c.currentTime;
+        for (const [w, f0, gn] of [['sawtooth', 2600, 0.26], ['square', 1300, 0.16]]) {
+          const o = c.createOscillator(), g = c.createGain(), m = c.createOscillator(), mg = c.createGain();
+          o.type = w; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f0 * 0.12, t + 0.22);
+          m.frequency.value = 55; mg.gain.value = f0 * 0.08; m.connect(mg); mg.connect(o.frequency);
+          g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gn, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+          o.connect(g); g.connect(this.wpn); o.start(t); m.start(t); o.stop(t + 0.3); m.stop(t + 0.3);
+        }
+        this.burst({ f0: 7000, type: 'highpass', gain: 0.18, dur: 0.18 });
+        this.thump({ f0: 140, f1: 45, gain: 0.5, dur: 0.18 });
+        break;
+      }
+      case 'tesla': { // crackling arc: a few gated bursts of bright noise over a mains buzz
+        for (let i = 0; i < 6; i++) this.burst({ f0: 2500 + Math.random() * 4000, q: 2, gain: 0.16 + Math.random() * 0.14, dur: 0.025 + Math.random() * 0.03, delay: i * 0.028 + Math.random() * 0.012, out: this.dist });
+        this.thump({ f0: 120, f1: 110, gain: 0.12, dur: 0.22, wave: 'sawtooth', out: this.dist });
+        this.thump({ f0: 80, f1: 40, gain: 0.3, dur: 0.15 });
+        break;
+      }
+      case 'zap': this.burst({ f0: 3500, q: 3, gain: 0.2, dur: 0.12, out: this.dist }); this.thump({ f0: 900, f1: 300, gain: 0.05, dur: 0.1, wave: 'sawtooth' }); break;
+      case 'thunder': this.burst({ f0: 3000, f1: 400, q: 1, gain: 0.5, dur: 0.25, out: this.dist }); this.burst({ f0: 260, type: 'lowpass', gain: 0.6, dur: 1.4, brown: true, att: 0.02 }); this.thump({ f0: 70, f1: 30, gain: 0.4, dur: 0.8 }); break;
+      case 'flame': this.flameRoar(); break;
+      case 'rocket': { // launch: ignition crack, then a rising hiss as it leaves
+        this.burst({ f0: 900, f1: 300, q: 0.8, gain: 0.45, dur: 0.12, out: this.dist });
+        this.thump({ f0: 90, f1: 40, gain: 0.45, dur: 0.18 });
+        this.burst({ f0: 500, f1: 3200, q: 1.4, gain: 0.3, dur: 0.6, sweep: 0.5, att: 0.03, delay: 0.03 });
+        break;
+      }
+      case 'cannon': { // artillery: huge crack, chest-thumping sub and a long rolling tail
+        this.burst({ f0: 3000, type: 'highpass', gain: 0.5, dur: 0.06 });
+        this.burst({ f0: 900, f1: 180, q: 0.7, gain: 0.8, dur: 0.35, out: this.dist });
+        this.burst({ f0: 220, type: 'lowpass', gain: 0.9, dur: 1.6, brown: true, att: 0.004 });
+        this.thump({ f0: 75, f1: 28, gain: 0.9, dur: 0.7 });
+        break;
+      }
+      case 'boom': { // explosion: blast, low rumble and falling debris
+        this.burst({ f0: 1800, f1: 200, q: 0.6, gain: 0.6, dur: 0.4, out: this.dist });
+        this.burst({ f0: 180, type: 'lowpass', gain: 0.9, dur: 1.3, brown: true, att: 0.005 });
+        this.thump({ f0: 65, f1: 25, gain: 0.7, dur: 0.6 });
+        for (let i = 0; i < 4; i++) this.burst({ f0: 1500 + Math.random() * 2500, q: 3, gain: 0.06, dur: 0.05, delay: 0.25 + Math.random() * 0.5 });
+        break;
+      }
+      case 'quake': this.burst({ f0: 140, type: 'lowpass', gain: 0.8, dur: 1.0, brown: true, att: 0.01 }); this.thump({ f0: 50, f1: 22, gain: 0.6, dur: 0.6 }); break;
       case 'splat': this.noise(0.12, 700, 2, 0.12); this.tone(220 + Math.random() * 80, 0.08, 'triangle', 0.05); break;
       case 'hit': this.noise(0.06, 500, 1, 0.08); break;
-      case 'zap': this.noise(0.15, 3500, 4, 0.12); this.tone(900, 0.1, 'sawtooth', 0.03); break;
       case 'siren': { const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; for (let i = 0; i < 3; i++) { o.frequency.setValueAtTime(520, t + i * 0.7); o.frequency.linearRampToValueAtTime(820, t + i * 0.7 + 0.35); o.frequency.linearRampToValueAtTime(520, t + i * 0.7 + 0.7); } g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.09, t + 0.1); g.gain.setValueAtTime(0.09, t + 1.9); g.gain.linearRampToValueAtTime(0, t + 2.1); o.connect(g); g.connect(this.sfxG); o.start(t); o.stop(t + 2.2); break; }
       case 'roar': { const c = this.ctx, t = c.currentTime; for (const f0 of [70, 104]) { const o = c.createOscillator(), g = c.createGain(), fl = c.createBiquadFilter(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f0, t); o.frequency.linearRampToValueAtTime(f0 * 0.6, t + 1.4); fl.type = 'lowpass'; fl.frequency.value = 600; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.16, t + 0.2); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.6); o.connect(fl); fl.connect(g); g.connect(this.sfxG); o.start(t); o.stop(t + 1.7); } this.noise(1.2, 300, 0.8, 0.2); break; }
       case 'milestone': [392, 523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => { this.tone(f, 0.7, 'triangle', 0.1); this.tone(f / 2, 0.8, 'sine', 0.06); }, i * 110)); break;
@@ -5221,7 +5366,7 @@ class App {
   handleEvents() {
     const g = this.g; if (!g.events.length && !g.fx.length) return;
     // sounds for combat effects near the camera
-    if (g.fx.length) { const v = this.r.view; for (const f of g.fx) { const x = f.x != null ? f.x : f.x0, y = f.y != null ? f.y : f.y0; if (v && x != null && (x < v.x0 - 4 || x > v.x1 + 4 || y < v.y0 - 4 || y > v.y1 + 4)) continue; const snd = { tracer: 'gun', laser: 'laser', boom: 'boom', quake: 'boom', lightning: 'zap', zap: 'zap', death: 'splat', bite: 'hit' }[f.k] || (f.k === 'muzzle' && f.big ? 'cannon' : null); if (snd) this.audio.play(snd); } }
+    if (g.fx.length) { const v = this.r.view; for (const f of g.fx) { const x = f.x != null ? f.x : f.x0, y = f.y != null ? f.y : f.y0; if (v && x != null && (x < v.x0 - 4 || x > v.x1 + 4 || y < v.y0 - 4 || y > v.y1 + 4)) continue; const snd = f.k === 'tracer' ? (f.heavy ? 'gun' : 'smg') : f.k === 'lightning' ? (f.tesla ? 'tesla' : 'thunder') : f.k === 'muzzle' ? (f.big ? 'cannon' : f.rocket ? 'rocket' : null) : f.k === 'flame' ? 'flame' : { laser: 'laser', boom: 'boom', quake: 'quake', zap: 'zap', death: 'splat', bite: 'hit' }[f.k]; if (snd) this.audio.play(snd); } }
     for (const ev of g.events) {
       if (ev.type === 'place' || ev.type === 'rotate') { const e = ev.ent; if (e.kind === 'ug') this.r.bchunks.clear(); this.r.invalidate(e.x, e.y, e.w, e.h); if (ev.type === 'place') this.r.burst(e.x, e.y, e.w, e.h); this.r.minimapDirty = true; }
       else if (ev.type === 'remove') { const e = ev.ent; if (e.kind === 'ug') this.r.bchunks.clear(); this.r.invalidate(e.x, e.y, e.w, e.h); this.r.burst(e.x, e.y, e.w, e.h, 'rgba(239,83,80,0.8)'); this.r.minimapDirty = true; if (this.sel === e) this.closePanel(); }
@@ -5331,6 +5476,7 @@ class App {
     $('#power-w').addEventListener('click', () => this.openModal('stats', 'power'));
     $('#research-w').addEventListener('click', () => this.openModal('tech'));
     $('#res-strip').addEventListener('click', () => this.openModal('inv'));
+    $('#bitems').addEventListener('scroll', () => { if (!this._worldTip) $('#tip').classList.add('hidden'); }, { passive: true });
     document.addEventListener('mousemove', (e) => {
       const el = e.target.closest && e.target.closest('[data-tip]');
       if (el && !this.dragging) this.showTip(el, e.clientX, e.clientY); else if (!this._worldTip) $('#tip').classList.add('hidden');
@@ -5470,7 +5616,7 @@ class App {
     const t = this.tool, el = $('#hints'); let h = '';
     if (!t) h = '';
     else if (t.kind === 'build') { const b = BUILDINGS[t.type]; h = '<b>' + esc(b.name) + '</b> · Click to place' + (b.kind === 'belt' ? ', drag to lay a line' : b.upgrades ? ' — click a ' + esc(BUILDINGS[b.upgrades].name) + ' to upgrade it (drag over several)' : b.kind === 'turret' ? ' — click it onto Turret Platforms to mount it (platforms are refunded)' : ONBELT[b.kind] || (!BELTLIKE[b.kind] && b.cat !== 'extraction') ? ' — can go straight onto belts (they are refunded)' : b.w === 1 ? ', drag for a row' : '') + ' · <b>R</b> rotate · <b>Right-click</b> cancel'; if (t.moving) h = '<b>Moving ' + esc(b.name) + '</b> · Click to drop · <b>R</b> rotate · <b>Esc</b> cancel (it stays refunded)'; }
-    else if (t.kind === 'decon') h = '<b>Deconstruct</b> · Click or drag a box to remove · <b>Right-click</b> exit';
+    else if (t.kind === 'decon') h = '<b>Deconstruct</b> (Del) · Click or drag a box to remove · <b>Right-click</b> exit';
     else if (t.kind === 'move') h = '<b>Move</b> · Click a building to pick it up';
     else if (t.kind === 'bpcap') h = '<b>Copy area</b> · Drag a box around buildings to copy them';
     else if (t.kind === 'spawn') h = '<b>Spawn ' + (t.type === 'hive' ? 'a hive' : esc(ENEMY[t.type].name) + (ENEMY[t.type].boss || (t.n || this.spawnN || 1) === 1 ? '' : ' ×' + (t.n || this.spawnN || 1))) + '</b> · Click the map · <b>Right-click</b> stop';
@@ -5487,7 +5633,9 @@ class App {
     window.addEventListener('pointerup', (e) => this.onUp(e));
     cv.addEventListener('wheel', (e) => { e.preventDefault(); if (!this.g) return; const f = Math.pow(1.0015, -e.deltaY); this.zoomAt(e.offsetX, e.offsetY, f); }, { passive: false });
     window.addEventListener('keydown', (e) => this.onKey(e));
-    window.addEventListener('keyup', (e) => { this.keys[e.code] = false; });
+    window.addEventListener('keyup', (e) => { this.keys[e.code] = false; if ((e.key === 'Shift') && this.dragging && this.dragging.select) this.finishSelect(); });
+    window.addEventListener('blur', () => { this.keys = {}; });
+    this.initResizers();
     window.addEventListener('blur', () => { this.keys = {}; this.mineHold = null; });
     // touch pinch zoom
     this.touches = new Map();
@@ -5507,8 +5655,14 @@ class App {
     if (e.pointerType === 'touch') { this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (this.touches.size === 2) { this.pinch = { d: this.touchDist(), z: this.r.camT.z }; this.dragging = null; return; } }
     const t = this.tileAt(e.offsetX, e.offsetY);
     this.down = { b: e.button, sx: e.clientX, sy: e.clientY, tx: t.x, ty: t.y, moved: false, camX: this.r.camT.x, camY: this.r.camT.y };
-    if (e.button === 1 || e.button === 2 || (e.button === 0 && this.keys.Space)) { this.down.pan = true; return; }
+    if (e.button === 1 || (e.button === 0 && this.keys.Space)) { this.down.pan = true; return; }
+    if (e.button === 2) { this.down.erase = { x: t.x, y: t.y, n: 0 }; return; } // right drag erases along the path
     if (e.button !== 0) return;
+    if (e.shiftKey && e.pointerType !== 'touch') { // shift + drag: box selection (the camera stays put)
+      if (this.tool) this.setTool(null);
+      this.selection = null; this.dragging = { select: true, rect: { x0: t.x, y0: t.y, x1: t.x, y1: t.y } }; return;
+    }
+    if (this.selection) this.selection = null;
     const tool = this.tool; const g = this.g;
     if (!tool) {
       const ent = g.entAt(t.x, t.y);
@@ -5544,7 +5698,9 @@ class App {
       if (Math.abs(e.clientX - d.sx) + Math.abs(e.clientY - d.sy) > 5) d.moved = true;
       if (d.pan && d.moved) { const z = this.r.camT.z; this.r.camT.x = d.camX - (e.clientX - d.sx) / z; this.r.camT.y = d.camY - (e.clientY - d.sy) / z; this.r.cam.x = this.r.camT.x; this.r.cam.y = this.r.camT.y; this.clampCam(); this.cv.style.cursor = 'grabbing'; this.mineHold = null; return; }
       if (this.mineHold && (t.x !== d.tx || t.y !== d.ty)) { d.tx = t.x; d.ty = t.y; }
+      if (d.erase && d.moved) { this.eraseTo(t.x, t.y); return; }
       const dr = this.dragging;
+      if (dr && dr.select) { if (!this.keys.ShiftLeft && !this.keys.ShiftRight && !e.shiftKey) this.finishSelect(); else { dr.rect.x1 = t.x; dr.rect.y1 = t.y; } return; }
       if (dr && this.tool) {
         if (this.tool.kind === 'build' && dr.last && (t.x !== dr.last.x || t.y !== dr.last.y)) this.dragBuild(t.x, t.y);
         else if (dr.rect) { dr.rect.x1 = t.x; dr.rect.y1 = t.y; }
@@ -5573,6 +5729,8 @@ class App {
     const d = this.down; this.down = null; this.mineHold = null;
     if (!d || !this.g) return;
     if (!this.tool) this.cv.style.cursor = 'default'; else this.cv.style.cursor = 'crosshair';
+    if (d.erase && d.erase.n) { this.pushGroup(); return; }
+    if (this.dragging && this.dragging.select) { this.finishSelect(); return; }
     if (d.b === 2 && !d.moved) { // right click
       if (this.tool) { this.setTool(null); this.audio.play('click'); }
       else { const ent = this.g.entAt(this.hover.x, this.hover.y); if (ent && ent.kind !== 'hub') { this.group = []; this.recordRemove(ent); this.g.remove(ent); this.pushGroup(); this.audio.play('remove'); } }
@@ -5597,17 +5755,20 @@ class App {
     if (this.modal && k === 'Escape') { this.closeModal(); return; }
     if (this.demo) return;
     const ctrl = e.ctrlKey || e.metaKey;
-    if (k === 'Escape') { if (this.tool) this.setTool(null); else if (this.sel) this.closePanel(); else this.openModal('menu'); return; }
+    if (k === 'Escape') { if (this.tool) this.setTool(null); else if (this.selection) this.selection = null; else if (this.sel) this.closePanel(); else this.openModal('menu'); return; }
     if (k === 'F1') { e.preventDefault(); this.openModal('help'); return; }
     if (this.modal) { if (k === 'KeyT' && this.modal === 'tech' || k === 'KeyP' && this.modal === 'stats' || k === 'KeyI' && this.modal === 'inv') this.closeModal(); return; }
-    if (ctrl && k === 'KeyZ') { e.preventDefault(); this.undo(); return; }
+    if (k === 'KeyZ') { e.preventDefault(); this.undo(); return; }
     if (ctrl && k === 'KeyC') { const en = this.g.entAt(this.hover.x, this.hover.y) || this.sel; if (en) { this.clip = { type: en.type, kind: en.kind, s: this.g.settingsOf(en) }; this.toast('Settings copied from ' + esc(BUILDINGS[en.type].name)); } return; }
     if (ctrl && k === 'KeyV') { const en = this.g.entAt(this.hover.x, this.hover.y) || this.sel; this.pasteSettings(en); return; }
     if (ctrl && k === 'KeyS') { e.preventDefault(); if (this.saveTo('1')) this.toast('Saved to slot 1'); return; }
     if (k === 'Space') { e.preventDefault(); this.setSpeed(this.speed ? 0 : (this._prevSpeed || 1)); if (this.speed) this._prevSpeed = this.speed; return; }
     if (k === 'KeyR') { this.rotateAction(e.shiftKey); return; }
     if (k === 'KeyQ') { this.pipette(); return; }
-    if (k === 'KeyX' || k === 'Delete') { this.setTool(this.tool && this.tool.kind === 'decon' ? null : { kind: 'decon' }); return; }
+    if (k === 'KeyC') { this.copySel(false); return; }
+    if (k === 'KeyX') { this.copySel(true); return; }
+    if (k === 'KeyV') { this.pasteClip(); return; }
+    if (k === 'Delete' || k === 'Backspace') { if (this.selection) this.deleteSel(); else this.setTool(this.tool && this.tool.kind === 'decon' ? null : { kind: 'decon' }); return; }
     if (k === 'KeyM') { this.setTool(this.tool && this.tool.kind === 'move' ? null : { kind: 'move' }); return; }
     if (k === 'KeyB') { this.startBlueprint(); return; }
     if (k === 'KeyN' && this.g.mode === 'sandbox') { this.toggleSpawner(); return; }
@@ -5713,6 +5874,73 @@ class App {
     this.toast(fails ? 'Undone (' + fails + ' building(s) could not be restored)' : 'Undone');
   }
   startBlueprint() { this.setTool({ kind: 'bpcap' }); }
+  // ---- selection, copy / cut / paste, right-drag erase ----
+  finishSelect() {
+    const dr = this.dragging; this.dragging = null; if (this.down) this.down.done = true;
+    if (!dr || !dr.select) return;
+    const r = dr.rect, x0 = Math.min(r.x0, r.x1), x1 = Math.max(r.x0, r.x1), y0 = Math.min(r.y0, r.y1), y1 = Math.max(r.y0, r.y1);
+    const ents = this.entsIn(x0, y0, x1, y1);
+    this.selection = ents.length ? { x0, y0, x1, y1 } : null;
+    if (ents.length) this.toast('<b>' + ents.length + ' selected</b><small>C copy · X cut · Del delete · V paste</small>');
+  }
+  entsIn(x0, y0, x1, y1) { const g = this.g, seen = new Set(), out = []; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const e = g.entAt(x, y); if (e && e.kind !== 'hub' && !seen.has(e.id)) { seen.add(e.id); out.push(e); } } return out; }
+  makeBp(items) {
+    const g = this.g; items = items.slice().sort((a, b) => a.id - b.id);
+    const mx = Math.min(...items.map(e => e.x)), my = Math.min(...items.map(e => e.y));
+    const W = Math.max(...items.map(e => e.x + e.w)) - mx, H = Math.max(...items.map(e => e.y + e.h)) - my;
+    return { w: W, h: H, items: items.map(e => ({ type: e.type, dx: e.x - mx, dy: e.y - my, dir: e.dir, s: g.settingsOf(e) })) };
+  }
+  copySel(cut) {
+    const s = this.selection, g = this.g;
+    let items = s ? this.entsIn(s.x0, s.y0, s.x1, s.y1) : [];
+    if (!items.length) { const e = g.entAt(this.hover.x, this.hover.y); if (e && e.kind !== 'hub') items = [e]; }
+    if (!items.length) { this.toast(cut ? 'Select something to cut (Shift + drag)' : 'Select something to copy (Shift + drag)'); return; }
+    this.bp = this.makeBp(items); LS.set('bp', JSON.stringify(this.bp));
+    if (cut) { this.group = []; for (const e of items) { this.recordRemove(e); g.remove(e); } this.pushGroup(); this.audio.play('remove'); this.selection = null; if (this.sel && !g.ents.has(this.sel.id)) this.closePanel(); }
+    else this.audio.play('pick');
+    this.toast((cut ? 'Cut ' : 'Copied ') + items.length + ' building' + (items.length > 1 ? 's' : '') + ' — press V to paste');
+  }
+  pasteClip() {
+    if (!this.bp) { try { this.bp = JSON.parse(LS.get('bp') || 'null'); } catch (e) { this.bp = null; } }
+    if (!this.bp || !this.bp.items || !this.bp.items.length) { this.toast('Nothing copied yet — select with Shift + drag, then press C'); return; }
+    this.selection = null; this.setTool({ kind: 'bpplace', bp: this.bp, rot: 0 });
+  }
+  deleteSel() {
+    const s = this.selection; if (!s) return; const items = this.entsIn(s.x0, s.y0, s.x1, s.y1);
+    if (items.length) { this.group = []; for (const e of items) { this.recordRemove(e); this.g.remove(e); } this.pushGroup(); this.audio.play('remove'); }
+    this.selection = null; if (this.sel && !this.g.ents.has(this.sel.id)) this.closePanel();
+  }
+  eraseTo(x, y) { // remove every building the cursor passes over while the right button is held
+    const er = this.down.erase, g = this.g;
+    if (!er.n) { this.group = []; if (this.tool) this.setTool(null); }
+    let x0 = er.x, y0 = er.y; const dx = Math.abs(x - x0), dy = Math.abs(y - y0), sx = x0 < x ? 1 : -1, sy = y0 < y ? 1 : -1; let err = dx - dy;
+    for (let i = 0; i < 400; i++) {
+      const e = g.entAt(x0, y0);
+      if (e && e.kind !== 'hub') { const snap = snapEnt(g, e); if (g.remove(e) !== false) { this.group.push({ op: 'remove', snap }); er.n++; this.audio.play('remove'); if (this.sel === e) this.closePanel(); } }
+      if (x0 === x && y0 === y) break;
+      const e2 = 2 * err; if (e2 > -dy) { err -= dy; x0 += sx; } if (e2 < dx) { err += dx; y0 += sy; }
+    }
+    er.x = x; er.y = y; if (!er.n) er.n = 0.0001;
+    this.cv.style.cursor = 'not-allowed';
+  }
+  // ---- resizable minimap and build menu ----
+  initResizers() {
+    const mk = (parent, cls) => { const h = document.createElement('div'); h.className = 'rz ' + cls; parent.appendChild(h); return h; };
+    const drag = (h, fn) => h.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation(); h.setPointerCapture(e.pointerId);
+      const z = this.uiZ || 1, sx = e.clientX, sy = e.clientY, st = fn(null);
+      document.body.classList.add('resizing');
+      const mv = (ev) => fn(st, (ev.clientX - sx) / z, (ev.clientY - sy) / z);
+      const up = () => { h.removeEventListener('pointermove', mv); h.removeEventListener('pointerup', up); document.body.classList.remove('resizing'); this.saveSettings(); };
+      h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up);
+    });
+    const mm = $('#mm');
+    for (const cls of ['rz-n', 'rz-w', 'rz-nw']) drag(mk(mm, cls), (st, dx, dy) => { if (!st) return { s: this.settings.mmSize || 176 }; this.setMinimapSize(st.s + (cls === 'rz-n' ? -dy : cls === 'rz-w' ? -dx : Math.max(-dx, -dy))); });
+    drag(mk($('#dock'), 'rz-n'), (st, dx, dy) => { if (!st) return { h: this.settings.dockH || 212 }; this.setDockHeight(st.h - dy); });
+    this.setMinimapSize(this.settings.mmSize || 176); this.setDockHeight(this.settings.dockH || 212);
+  }
+  setMinimapSize(s) { s = Math.round(Math.max(110, Math.min(460, s))); this.settings.mmSize = s; const c = $('#minimap'); c.style.width = c.style.height = s + 'px'; const px = Math.max(176, s); if (c.width !== px) { c.width = c.height = px; } this.mmT = 0; }
+  setDockHeight(h) { const max = Math.max(110, innerHeight * 0.6 / (this.uiZ || 1)); h = Math.round(Math.max(104, Math.min(max, h))); this.settings.dockH = h; $('#bitems').style.height = h + 'px'; }
   captureBlueprint(x0, y0, x1, y1) {
     const g = this.g, seen = new Set(), items = [];
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const e = g.entAt(x, y); if (e && e.kind !== 'hub' && !seen.has(e.id)) { seen.add(e.id); items.push(e); } }
@@ -5780,6 +6008,13 @@ class App {
     if (this.sel && g.ents.has(this.sel.id) && reachOf(this.sel)) this.drawReach(c, ox, oy, z, this.sel.type, this.sel.x, this.sel.y, true);
     if (!t && !this.down) { const he = g.entAt(h.x, h.y); if (he && he !== this.sel && reachOf(he)) this.drawReach(c, ox, oy, z, he.type, he.x, he.y, false); }
     if (this.sel && g.ents.has(this.sel.id)) outline(this.sel, (THEMES[g.theme] || THEMES.standard).accent, 2.5);
+    const selR = this.dragging && this.dragging.select ? this.dragging.rect : this.selection;
+    if (selR) {
+      const x0 = Math.min(selR.x0, selR.x1), x1 = Math.max(selR.x0, selR.x1), y0 = Math.min(selR.y0, selR.y1), y1 = Math.max(selR.y0, selR.y1);
+      for (const e of this.entsIn(x0, y0, x1, y1)) { c.fillStyle = 'rgba(90,176,255,0.16)'; c.fillRect(ox + e.x * z, oy + e.y * z, e.w * z, e.h * z); outline(e, 'rgba(120,195,255,0.95)', 2); }
+      c.strokeStyle = 'rgba(120,195,255,0.9)'; c.lineWidth = 1.5; c.setLineDash([6, 4]); c.lineDashOffset = -performance.now() / 50;
+      c.strokeRect(ox + x0 * z, oy + y0 * z, (x1 - x0 + 1) * z, (y1 - y0 + 1) * z); c.setLineDash([]); c.lineDashOffset = 0;
+    }
     if (!t && !this.down) {
       const he = g.entAt(h.x, h.y);
       if (he && he !== this.sel) outline(he, 'rgba(255,255,255,0.55)', 1.5);
@@ -5967,7 +6202,7 @@ class App {
       case 'generator': {
         h += '<div class="sec"><h4>Fuel · takes ' + fuelText(e.type) + '</h4><div class="slots">' + (Object.entries(e.fuel).map(([k, n]) => this.slot(k, n)).join('') || '<div class="slot empty">' + iconImg(e.type === 'fusion_reactor' ? 'energy_cell' : 'coal', 30) + '<b>0</b></div>') + '</div></div>';
         h += '<div class="sec"><h4>Load</h4><div class="prog"><i style="width:' + ((e.load || 0) * 100).toFixed(1) + '%"></i></div></div>';
-        kv.push(['Output', fmtP((e.load || 0) * b.gen) + ' / ' + fmtP(b.gen)], ['Energy stored', ((e.energy || 0) / 1000).toFixed(1) + ' / ' + (b.buffer / 1000) + ' MJ'], ['Fuel efficiency', Math.round(b.eff * 100) + '%'], ['Accepts', fuelText(e.type)]);
+        kv.push(['Output', fmtP((e.load || 0) * b.gen) + ' / ' + fmtP(b.gen)], ['Fuel efficiency', Math.round(b.eff * 100) + '%'], ['Accepts', fuelText(e.type)]);
         break;
       }
       case 'solar': kv.push(['Output now', fmtP(b.gen * g.solarFactor())], ['Peak', fmtP(b.gen)]); break;
@@ -5997,7 +6232,7 @@ class App {
         if (st && st.hold) h += '<p class="pdesc" style="color:#ef8a80">Ignition: monster waves attack every 40 s until the Gate opens. If the Gate is overwhelmed, ignition restarts.</p>';
         break;
       }
-      case 'hub': case 'port_in': { let tot = 0; for (const k in g.inv) tot += g.inv[k]; kv.push(['Items stored', g.sandbox ? '∞' : fmt(tot)]); h += '<div class="btnrow"><button class="btn pri" data-act="openinv">Open Hub inventory</button></div>'; break; }
+      case 'hub': case 'port_in': { let tot = 0; for (const k in g.inv) tot += g.inv[k]; kv.push(['Items stored', g.sandbox ? '∞' : fmt(tot)]); if (e.kind === 'hub') kv.push(['Power stored', (g.hubE / 1000).toFixed(1) + ' / ' + (b.store / 1000) + ' MJ'], ['Grid storage', (g.power.stored / 1000).toFixed(1) + ' / ' + (g.power.storeCap / 1000).toFixed(0) + ' MJ']); h += '<div class="btnrow"><button class="btn pri" data-act="openinv">Open Hub inventory</button></div>'; break; }
       case 'turret': {
         const T = b.turret;
         if (T.ammo) h += '<div class="sec"><h4>' + (T.flame ? 'Fuel' : 'Ammunition') + ' (also taken from adjacent containers and the Hub)</h4><div class="slots">' + T.ammo.map(k => this.slot(k, e.ammo[k] || 0, (e.ammo[k] || 0) ? '' : 'empty')).join('') + '</div></div>';
@@ -6270,8 +6505,8 @@ class App {
   saveSettings() { LS.set('settings', JSON.stringify(this.settings)); }
   helpHTML() {
     return '<div class="help"><div><h3>The loop</h3><ul><li>Place <b>miners</b> on deposits. Their arrow shows where items come out.</li><li>Lay <b>belts</b> (drag) from the arrow into <b>furnaces</b> and <b>assemblers</b>. Belts pointing into any side of a machine feed it.</li><li>Send finished items into the <b>Hub</b> — they pay for new buildings.</li><li>Make <b>research packs</b> and pick a technology (T). <b>Labs</b> take packs from belts, from storage containers next to them, or straight from the Hub storage.</li><li>Follow the <b>milestones</b> on the left from a single drill to the Singularity Project.</li></ul></div>' +
-      '<div><h3>Good to know</h3><ul><li>Stone furnaces and Coal Generators burn Coal or Wood from belts, Heavy Generators also take Crude Oil, and the Fusion Reactor runs on Energy Cells. A separate fuel belt is the most reliable.</li><li>Electric machines share one power grid. Generators fill the grid storage when idle; when production and storage run out, everything slows down.</li><li>Click a machine to see exactly why it is not producing.</li><li>Click deposits to gather a few raw resources by hand.</li><li>Supply Ports pull items from the Hub onto a belt — great for bootstrapping.</li><li>The world is fogged: building near the edge explores further.</li></ul></div>' +
-      '<div><h3>Controls</h3><div class="keys"><kbd>Left click / drag</kbd><span>Place, select, lay belts</span><kbd>Right click</kbd><span>Remove building / cancel tool</span><kbd>Right or middle drag</kbd><span>Pan (also WASD / arrows)</span><kbd>Wheel</kbd><span>Zoom</span><kbd>1–0, Tab, /</kbd><span>Pick building, switch category, search</span><kbd>R / Shift+R</kbd><span>Rotate</span><kbd>Q</kbd><span>Pick the building under the cursor</span><kbd>X</kbd><span>Deconstruct tool (box select)</span><kbd>M</kbd><span>Move a building</span><kbd>B</kbd><span>Copy an area as a blueprint</span><kbd>Ctrl+C / Ctrl+V</kbd><span>Copy / paste machine settings</span><kbd>Ctrl+Z</kbd><span>Undo</span><kbd>T / P / I</kbd><span>Research / Statistics / Hub</span><kbd>H</kbd><span>Center on Hub</span><kbd>Space</kbd><span>Pause</span><kbd>Ctrl+S</kbd><span>Quick save (slot 1)</span></div></div>' +
+      '<div><h3>Good to know</h3><ul><li>Stone furnaces and Coal Generators burn Coal or Wood from belts, Heavy Generators also take Crude Oil, and the Fusion Reactor runs on Energy Cells. A separate fuel belt is the most reliable.</li><li>Electric machines share one power grid. Generators only produce power; it is stored in the <b>Hub</b> (10 MJ) and in batteries. Four battery tiers raise the maximum: Battery Bank (8 MJ), Accumulator (30 MJ), Capacitor Array (120 MJ) and Quantum Battery (800 MJ). Build a higher tier straight over a lower one to upgrade it. When production and storage run out, everything slows down.</li><li>Click a machine to see exactly why it is not producing.</li><li>Click deposits to gather a few raw resources by hand.</li><li>Supply Ports pull items from the Hub onto a belt — great for bootstrapping.</li><li>The world is fogged: building near the edge explores further.</li></ul></div>' +
+      '<div><h3>Controls</h3><div class="keys"><kbd>Left click / drag</kbd><span>Place, select, lay belts; drag on empty ground to pan</span><kbd>Right click</kbd><span>Remove building / cancel tool</span><kbd>Right drag</kbd><span>Remove everything you drag over</span><kbd>Middle drag</kbd><span>Pan (also WASD / arrows)</span><kbd>Shift + drag</kbd><span>Select an area</span><kbd>C / X / V</kbd><span>Copy, cut, paste (selection or the building under the cursor)</span><kbd>Del</kbd><span>Delete the selection, or the deconstruct tool</span><kbd>Wheel</kbd><span>Zoom</span><kbd>1–0, Tab, /</kbd><span>Pick building, switch category, search</span><kbd>R / Shift+R</kbd><span>Rotate</span><kbd>Q</kbd><span>Pick the building under the cursor</span><kbd>M</kbd><span>Move a building</span><kbd>B</kbd><span>Copy an area as a blueprint</span><kbd>Ctrl+C / Ctrl+V</kbd><span>Copy / paste machine settings</span><kbd>Z</kbd><span>Undo</span><kbd>T / P / I</kbd><span>Research / Statistics / Hub</span><kbd>H</kbd><span>Center on Hub</span><kbd>Space</kbd><span>Pause</span><kbd>Ctrl+S</kbd><span>Quick save (slot 1)</span></div></div>' +
       '<div><h3>Defense</h3><ul><li>Raids only begin once you research <b>Military I</b> or any tier 3 technology, and you get at least 4 minutes of warning after that. Monsters from distant <b>hives</b> then raid your factory. Each raid is stronger; every fifth is led by a <b>boss</b>.</li><li>Six families raid you: the Swarm, Feral Beasts, Stoneborn, Oozes, the Restless Dead and Rogue Machines. New kinds join as raids grow, and each raid mixes one to three families. Watch for Tunnelers (dig under walls), Bloaters (explode), Sporecaps (heal) and Aegis Walkers (shield others): kill those first.</li><li>Thirteen bosses come in order of strength, from the Alpha Ashwolf to the Abyss Leviathan. Hover a monster in the sandbox spawner to read what it does.</li><li><b>Gun Turrets</b> take Firearm Magazines from belts, adjacent containers or the Hub. <b>Walls</b> hold monsters in turret range.</li><li>Build <b>Turret Platforms</b> into your wall lines, then click turrets onto them: the turret gains the platform’s toughness and acts as part of the wall.</li><li>Later: piercing ammo, <b>Laser Turrets</b> (power), <b>Artillery</b> (shells) and <b>Repair Stations</b>.</li><li>Destroyed buildings leave a red outline: click it, or use <b>Rebuild</b> in the top bar.</li><li>Building close to a hive provokes it. Turrets in range can destroy hives for salvage.</li><li>Change or turn off the threat in Settings.</li></ul></div>' + '<div><h3>Endgame</h3><ul><li>After the Singularity Project, research <b>Aether Refining</b>. Aetherite glows cyan near the world edge: only Electric Miners cut it, slowly, and each tile runs dry.</li><li><b>Elder Hives</b> guard every Aetherite field and send elite guardians at anything built close by. Elite monsters (cyan aura) are much tougher and also join late raids.</li><li><b>Cosmic Research Packs</b> drive endless research: every level costs 60–70% more.</li><li>The <b>Stellar Gate</b> is built in five stages from materials belted straight into it, with huge power while it assembles. Every stage triggers a siege, and ignition is three minutes of constant waves.</li></ul></div>' + '<div><h3>Logistics</h3><ul><li><b>Splitter</b>: input from behind, outputs front/left/right. Even split, priority, or per-output item filters.</li><li><b>Merger</b>: fairly combines three inputs.</li><li><b>Underground belt</b>: place an entrance, then the exit up to 4 tiles ahead in the same direction.</li><li><b>Belt crossing</b>: two lines pass straight through.</li><li><b>Pipes</b> carry Crude Oil; belts carry everything else.</li></ul></div></div>';
   }
   challengeComplete(ev) {

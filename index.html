@@ -380,7 +380,7 @@ body.resizing,body.resizing *{user-select:none}
 
 <script>
 {
-const GAME_VERSION = '1.24 · 2026-12-12';
+const GAME_VERSION = '1.25 · 2026-12-13';
 // ===================== DATA: items, recipes, buildings, techs, milestones =====================
 // Everything here is data-driven: tweak numbers without touching simulation code.
 const ITEMS = {};
@@ -1009,6 +1009,13 @@ class Game {
         if (!BELTLIKE[b.kind] && b.cat !== 'extraction' && BELTLIKE[o.kind]) { if (!replaced.includes(o)) replaced.push(o); continue; } // machines (not miners) may be dropped over belts
         if (b.kind === 'turret' && BUILDINGS[o.type].platform) { if (!replaced.includes(o)) { replaced.push(o); fort += BUILDINGS[o.type].hp; if (!mount || BUILDINGS[o.type].hp > BUILDINGS[mount].hp) mount = o.type; } continue; } // turrets mount on platforms
         if (b.kind === 'turret' && o.kind === 'wall') return { ok: false, reason: 'Turrets mount on Turret Platforms, not on plain walls' };
+        if (b.kind === 'wall' && o.kind === 'wall' && b.w === 1 && o.type !== type && (BUILDINGS[o.type].hp || 0) < (b.hp || 0)) { upgradeFrom = o; if (!replaced.includes(o)) replaced.push(o); continue; } // a stronger wall replaces a weaker one in place
+        if (b.platform && o.kind === 'turret' && (o.mount ? BUILDINGS[o.mount].hp < b.hp : o.fort > 0)) { // reinforce the platforms under a mounted turret (older saves: turrets on plain walls)
+          const n = o.w * o.h, pay = {}, back = o.mount ? BUILDINGS[o.mount].cost : {};
+          for (const kk in b.cost) { const d = b.cost[kk] * n - (back[kk] || 0) * n; if (d > 0) pay[kk] = d; }
+          if (!this.canAfford(pay)) return { ok: false, reason: 'Not enough resources', missing: this.missingFor(pay) };
+          return { ok: true, mountUpgrade: o, pay, back };
+        }
         if (b.upgrades && o.type === b.upgrades && o.x === x && o.y === y) { upgradeFrom = o; if (!replaced.includes(o)) replaced.push(o); continue; } // e.g. electric miner over a basic miner
         return { ok: false, reason: 'Space occupied' };
       }
@@ -1042,6 +1049,13 @@ class Game {
       const c = this.canPlace(type, x, y, dir);
       if (!c.ok) return null;
       if (c.rotate) { this.rotate(c.rotate, dir); return c.rotate; }
+      if (c.mountUpgrade) { // swap the platforms under a turret for stronger ones, keeping its damage share
+        const o = c.mountUpgrade, n = o.w * o.h, oldMax = this.maxHp(o), frac = o.hp == null ? 1 : o.hp / oldMax;
+        this.pay(c.pay); for (const kk in c.back) { const d = c.back[kk] * n - (b.cost[kk] || 0) * n; if (d > 0) this.addInv(kk, d); }
+        const fort = b.hp * n; o.mount = type; o.fort = Math.round(fort / n * 0.75 + fort * 0.25);
+        if (o.hp != null) o.hp = this.maxHp(o) * frac;
+        this.emit({ type: 'place', ent: o }); return o;
+      }
       if (c.upgrade) {
         const o = c.upgrade; this.refund(BUILDINGS[o.type].cost); this.pay(b.cost);
         o.type = type; o.tier = b.tier; o.dir = dir; this._topoDirty = true; this.emit({ type: 'place', ent: o });
@@ -1056,6 +1070,7 @@ class Game {
     if (this._fort) { e.fort = this._fort; e.mount = this._mount; this._fort = 0; this._mount = null; }
     this.ents.set(e.id, e);
     for (let yy = y; yy < y + b.h; yy++) for (let xx = x; xx < x + b.w; xx++) this.grid[this.idx(xx, yy)] = e.id;
+    this.gv = (this.gv || 0) + 1;
     if (this.mode !== 'sandbox') this.reveal(x + b.w / 2, y + b.h / 2, b.kind === 'belt' || b.kind === 'ug' ? 7 : 11);
     this._dirtyLists = true; this._topoDirty = true; this._flowDirty = true;
     if (this.ghosts && this.ghosts.length) this.clearGhostsAt(x, y, b.w, b.h);
@@ -1142,6 +1157,7 @@ class Game {
     if (!opts.noRefund) { this.refund(BUILDINGS[e.type].cost); for (const k in contents) this.addInv(k, contents[k]); }
     if (e.kind === 'ug' && e.pair) { const p = this.ents.get(e.pair); if (p) { p.pair = 0; if (p.role === 'in') { for (const o of p.items) this.addInv(o.it, 1); p.items = []; } } }
     for (let yy = e.y; yy < e.y + e.h; yy++) for (let xx = e.x; xx < e.x + e.w; xx++) if (this.grid[this.idx(xx, yy)] === e.id) this.grid[this.idx(xx, yy)] = 0;
+    this.gv = (this.gv || 0) + 1;
     this.ents.delete(e.id);
     this._dirtyLists = true; this._topoDirty = true;
     this.emit({ type: 'remove', ent: e });
@@ -1379,8 +1395,8 @@ class Game {
           if (e.kind === 'ug' && e.role === 'in') {
             if (e.pair) { const ex = this.ents.get(e.pair); if (ex && this.beltInsert(ex, f.it, 0)) items.pop(); }
           } else {
-            const tgt = this.entAt(e.x + DX[e.dir], e.y + DY[e.dir]);
-            if (tgt && this.insert(tgt, f.it, e.dir, e)) { items.pop(); if (tgt.items && tgt.items.length) { /* moved */ } }
+            const tgt = this.fwd(e);
+            if (tgt && this.insert(tgt, f.it, e.dir, e)) items.pop();
           }
         }
         return;
@@ -1407,7 +1423,8 @@ class Game {
         return;
       }
       case 'merger': {
-        const tgt = this.entAt(e.x + DX[e.dir], e.y + DY[e.dir]);
+        if (!e.slots[0] && !e.slots[1] && !e.slots[2]) return;
+        const tgt = this.fwd(e);
         if (!tgt) return;
         for (let i = 0; i < 3; i++) {
           const s = (e.rr + i) % 3; const it = e.slots[s];
@@ -1430,16 +1447,24 @@ class Game {
   }
 
   // push one item from machine output to tiles in front (or directly into machines there)
-  pushOut(e, item) {
-    const d = e.dir; const tiles = [];
+  fwd(e) { // the building in front of a belt-like tile, cached until something is built or removed
+    if (e._gv !== this.gv || e._gd !== e.dir) { e._gv = this.gv; e._gd = e.dir; e._fw = this.entAt(e.x + DX[e.dir], e.y + DY[e.dir]); }
+    return e._fw;
+  }
+  outTargets(e) { // buildings touching a machine's output side, cached the same way
+    if (e._ov === this.gv && e._od === e.dir) return e._ot;
+    const d = e.dir, tiles = [];
     if (d === 0) for (let i = 0; i < e.h; i++) tiles.push([e.x + e.w, e.y + i]);
     else if (d === 2) for (let i = 0; i < e.h; i++) tiles.push([e.x - 1, e.y + i]);
     else if (d === 1) for (let i = 0; i < e.w; i++) tiles.push([e.x + i, e.y + e.h]);
     else for (let i = 0; i < e.w; i++) tiles.push([e.x + i, e.y - 1]);
-    const n = tiles.length; e._orr = e._orr || 0;
+    e._ov = this.gv; e._od = d; return e._ot = tiles.map(([x, y]) => this.entAt(x, y));
+  }
+  pushOut(e, item) {
+    const d = e.dir, tg = this.outTargets(e);
+    const n = tg.length; e._orr = e._orr || 0;
     for (let k = 0; k < n; k++) {
-      const [x, y] = tiles[(e._orr + k) % n];
-      const t = this.entAt(x, y);
+      const t = tg[(e._orr + k) % n];
       if (!t || t === e) continue;
       if (t.kind === 'belt' && t.dir === OPP(d)) continue;
       if (this.insert(t, item, d, e)) { e._orr = (e._orr + k + 1) % n; return true; }
@@ -1519,7 +1544,7 @@ class Game {
         working = e.load > 0.01;
         break;
       }
-      case 'solar': e.status = this.solarFactor() > 0.02 ? 'working' : 'idle'; working = e.status === 'working'; break;
+      case 'solar': e.status = (this._sfT === this.tick ? this._sf : (this._sfT = this.tick, this._sf = this.solarFactor())) > 0.02 ? 'working' : 'idle'; working = e.status === 'working'; break;
       case 'turret': working = this.updateTurret(e, b, dt, sat); break;
       case 'wall': if (b.regen && e.hp != null) { this._demandAcc += b.power; if (sat > 0) { e.hp += b.regen * sat * dt; if (e.hp >= this.maxHp(e)) delete e.hp; } } break;
       case 'repair': working = this.updateRepair(e, b, dt, sat); break;
@@ -1798,6 +1823,7 @@ class Game {
       const e = Object.assign({}, o);
       g.ents.set(e.id, e);
       for (let yy = e.y; yy < e.y + e.h; yy++) for (let xx = e.x; xx < e.x + e.w; xx++) g.grid[g.idx(xx, yy)] = e.id;
+      g.gv = (g.gv || 0) + 1;
     }
     g._dirtyLists = true; g._topoDirty = true;
     if (!d.milestonesDone && d.milestoneIdx) { /* very old saves */ }
@@ -2951,6 +2977,25 @@ const iconCanvasFn = (id) => iconCanvas(id);
 const ICON_SM = {};
 function iconSmall(id) { if (ICON_SM[id]) return ICON_SM[id]; const cv = document.createElement('canvas'); cv.width = cv.height = 16; const c = cv.getContext('2d'); c.drawImage(iconCanvas(id), 0, 0, 16, 16); return ICON_SM[id] = cv; }
 const NOCACHE = { turret: 1, wall: 1, repair: 1, gate: 1 };
+const CACHE_WALL = { palisade: 1, stone_wall: 1, steel_wall: 1, spiked_wall: 1, turret_platform: 1, steel_platform: 1 }; // walls without animation can be cached per link shape
+const NO_ARROW = { hub: 1, solar: 1, accumulator: 1, generator: 1, lab: 1, port_in: 1, gate: 1, turret: 1, wall: 1, repair: 1 };
+// a single representative colour per item, used for the fast zoomed-out belt view
+const ITEM_COL = {};
+function itemColor(id) {
+  if (ITEM_COL[id]) return ITEM_COL[id];
+  let r = 0, g = 0, b = 0, n = 0;
+  try { const d = iconSmall(id).getContext('2d').getImageData(0, 0, 16, 16).data; for (let i = 0; i < d.length; i += 4) { const a = d[i + 3]; if (a < 120) continue; r += d[i] * a; g += d[i + 1] * a; b += d[i + 2] * a; n += a; } } catch (e) {}
+  return ITEM_COL[id] = n ? 'rgb(' + Math.round(r / n) + ',' + Math.round(g / n) + ',' + Math.round(b / n) + ')' : '#c9c2b2';
+}
+// item icons rendered at an exact device-pixel size so they can be copied without resampling
+const ICON_PX = {};
+function iconPx(id, px) { const k = id + '|' + px; let cv = ICON_PX[k]; if (cv) return cv; cv = document.createElement('canvas'); cv.width = cv.height = px; const c = cv.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(px <= 16 ? iconSmall(id) : iconCanvas(id), 0, 0, px, px); return ICON_PX[k] = cv; }
+// status lamp sprites (dark ring + coloured dot), one per colour and size
+const LAMP = {};
+function lampSprite(col, px) { const k = col + '|' + px; let cv = LAMP[k]; if (cv) return cv; cv = document.createElement('canvas'); cv.width = cv.height = px; const c = cv.getContext('2d'), r = px / 2;
+  c.fillStyle = 'rgba(0,0,0,0.5)'; c.beginPath(); c.arc(r, r, r, 0, 7); c.fill(); c.fillStyle = col; c.beginPath(); c.arc(r, r, r * 0.69, 0, 7); c.fill(); return LAMP[k] = cv; }
+let GLOW_SPR = null;
+function glowSprite() { if (GLOW_SPR) return GLOW_SPR; const cv = document.createElement('canvas'); cv.width = cv.height = 64; const c = cv.getContext('2d'); const g = c.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,190,110,1)'); g.addColorStop(1, 'rgba(255,190,110,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64); return GLOW_SPR = cv; }
 class Renderer {
   constructor(canvas) {
     this.cv = canvas; this.c = canvas.getContext('2d');
@@ -2961,13 +3006,13 @@ class Renderer {
     this.buildingIcons = {};
   }
   resize() {
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.dpr = Math.min(this.resMax || 2, window.devicePixelRatio || 1);
     const w = this.cv.clientWidth, h = this.cv.clientHeight;
     this.cv.width = Math.round(w * this.dpr); this.cv.height = Math.round(h * this.dpr);
     this.W = w; this.H = h;
   }
   setGame(g) {
-    this.g = g; this.depoLayer = null; this.spriteCache = {}; this.bchunks = new Map(); this.buildTerrain(); this.buildFog(); this.minimapDirty = true;
+    this.g = g; this.depoLayer = null; this.depoLayerSm = null; this.spriteCache = {}; this.spriteN = 0; this.bchunks = new Map(); this.buildTerrain(); this.buildFog(); this.minimapDirty = true;
     this.particles = []; this.floaters = [];
   }
   // ---------- static layers ----------
@@ -3006,7 +3051,11 @@ class Renderer {
     cv.width = g.W; cv.height = g.H; const c = cv.getContext('2d');
     const img = c.createImageData(g.W, g.H), d = img.data;
     for (let i = 0; i < g.W * g.H; i++) { d[i * 4] = 16; d[i * 4 + 1] = 20; d[i * 4 + 2] = 22; d[i * 4 + 3] = g.revealed[i] ? 0 : 235; }
-    c.putImageData(img, 0, 0); this.fog = cv; g._revealDirty = false;
+    c.putImageData(img, 0, 0); this.fog = cv; g._revealDirty = false; this._fogVer = (this._fogVer || 0) + 1;
+  }
+  clearDeposit(x, y) { // a tile ran out: erase just that tile instead of redrawing the whole deposit layer
+    if (this.depoLayer) this.depoLayer.getContext('2d').clearRect(x * 12, y * 12, 12, 12);
+    if (this.depoLayerSm) this.depoLayerSm.getContext('2d').clearRect(x * 6, y * 6, 6, 6);
   }
   buildDepoLayer() {
     const g = this.g, P = 12, cv = document.createElement('canvas'); cv.width = g.W * P; cv.height = g.H * P;
@@ -3150,8 +3199,10 @@ class Renderer {
     // deposits
     const res = g.world.res, W = g.W;
     if (z < 22 && z >= 7) {
-      if (!this.depoLayer) this.buildDepoLayer();
-      c.drawImage(this.depoLayer, ox, oy, g.W * z, g.H * z);
+      if (!this.depoLayer) { this.buildDepoLayer(); this.depoLayerSm = null; }
+      let L = this.depoLayer;
+      if (z * this.dpr < 9) { if (!this.depoLayerSm) { const s = document.createElement('canvas'); s.width = g.W * 6; s.height = g.H * 6; const sc = s.getContext('2d'); sc.imageSmoothingQuality = 'high'; sc.drawImage(L, 0, 0, s.width, s.height); this.depoLayerSm = s; } L = this.depoLayerSm; }
+      c.drawImage(L, ox, oy, g.W * z, g.H * z);
     } else if (z >= 7) {
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         const r = res[y * W + x]; if (!r) continue;
@@ -3178,22 +3229,27 @@ class Renderer {
     else for (const e of g.lists.belts) { if (!inView(e)) continue; this.drawBeltLike(c, e, ox, oy, z, t, th); }
     this._deferArrows = false;
     // items on belts
-    if (z >= 9) {
-      const isz = z * 0.5; const iconCanvas = isz <= 14 ? iconSmall : iconCanvasFn;
+    if (z >= 9 && z * 0.5 * this.dpr < 9) this.drawBeltItemsFast(c, ox, oy, z, inView);
+    else if (z >= 9) {
+      const isz = z * 0.5, dpr = this.dpr, px = Math.max(4, Math.round(isz * dpr)), hs = px / 2, iconCanvas = (id) => iconPx(id, px);
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      const put = (id, wx, wy) => c.drawImage(iconCanvas(id), Math.round((ox + wx * z) * dpr - hs), Math.round((oy + wy * z) * dpr - hs));
       for (const e of g.lists.belts) {
         if (!inView(e)) continue;
         if (e.fluid) continue;
         if (e.items) for (const o of e.items) {
           if (e.kind === 'ug') { if (e.role === 'in' && o.p > 0.5) continue; }
           const [wx, wy] = this.itemPos(e, e.kind === 'ug' && e.role === 'in' ? Math.min(o.p, 0.5) : o.p);
-          c.drawImage(iconCanvas(o.it), ox + wx * z - isz / 2, oy + wy * z - isz / 2, isz, isz);
+          put(o.it, wx, wy);
         }
-        if (e.buf && e.buf.length) c.drawImage(iconCanvas(e.buf[0]), ox + (e.x + 0.5) * z - isz / 2, oy + (e.y + 0.5) * z - isz / 2, isz, isz);
-        if (e.slots) for (let i = 0; i < 3; i++) if (e.slots[i]) { c.drawImage(iconCanvas(e.slots[i]), ox + (e.x + 0.5) * z - isz / 2, oy + (e.y + 0.5) * z - isz / 2, isz, isz); break; }
-        if (e.lanes) for (const l of e.lanes) for (const o of l) { const px = e.x + 0.5 + DX[o.d] * (o.p - 0.5), py = e.y + 0.5 + DY[o.d] * (o.p - 0.5); c.drawImage(iconCanvas(o.it), ox + px * z - isz / 2, oy + py * z - isz / 2, isz, isz); }
+        if (e.buf && e.buf.length) put(e.buf[0], e.x + 0.5, e.y + 0.5);
+        if (e.slots) for (let i = 0; i < 3; i++) if (e.slots[i]) { put(e.slots[i], e.x + 0.5, e.y + 0.5); break; }
+        if (e.lanes) for (const l of e.lanes) for (const o of l) put(o.it, e.x + 0.5 + DX[o.d] * (o.p - 0.5), e.y + 0.5 + DY[o.d] * (o.p - 0.5));
       }
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
     // machines
+    this._settled = Math.abs(cam.z - this.camT.z) < cam.z * 0.002;
     for (const e of g.lists.machines) {
       if (!inView(e)) continue;
       if (e.status === 'working' || e.status === 'low_power') e._ph = (e._ph || 0) + dtReal * (e.status === 'low_power' ? 0.4 : 1) * (ui.speed || 1);
@@ -3213,15 +3269,13 @@ class Renderer {
         for (const e of g.lists.machines) {
           if (!inView(e) || e.status !== 'working') continue;
           const cx = ox + (e.x + e.w / 2) * z, cy = oy + (e.y + e.h / 2) * z, r = Math.max(e.w, e.h) * z * 0.9;
-          const gr = c.createRadialGradient(cx, cy, 0, cx, cy, r); gr.addColorStop(0, 'rgba(255,190,110,' + (0.22 * (1 - dl) * 2).toFixed(3) + ')'); gr.addColorStop(1, 'rgba(255,190,110,0)');
-          c.fillStyle = gr; c.fillRect(cx - r, cy - r, r * 2, r * 2);
+          c.globalAlpha = Math.min(1, 0.44 * (1 - dl)); c.drawImage(glowSprite(), cx - r, cy - r, r * 2, r * 2);
         }
-        c.globalCompositeOperation = 'source-over';
+        c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
       }
     }
-    // fog
-    c.imageSmoothingEnabled = true;
-    c.drawImage(this.fog, ox, oy, g.W * z, g.H * z);
+    // fog (skipped when everything around the view is explored)
+    if (this.fogInView(x0, x1, y0, y1)) { c.imageSmoothingEnabled = true; c.drawImage(this.fog, ox, oy, g.W * z, g.H * z); }
     // world edge
     c.strokeStyle = 'rgba(0,0,0,0.5)'; c.lineWidth = 2; c.strokeRect(ox, oy, g.W * z, g.H * z);
     // particles
@@ -3244,20 +3298,27 @@ class Renderer {
     }
   }
 
+  fogInView(x0, x1, y0, y1) {
+    const g = this.g, W = g.W, R = g.revealed; if (!R) return false;
+    if (this._fogKey === x0 + ',' + x1 + ',' + y0 + ',' + y1 + ',' + this._fogVer) return this._fogHit;
+    const a = Math.max(0, x0 - 3), b = Math.min(W - 1, x1 + 3); let hit = false;
+    for (let y = Math.max(0, y0 - 3); y <= Math.min(g.H - 1, y1 + 3) && !hit; y++) if (R.subarray(y * W + a, y * W + b + 1).indexOf(0) !== -1) hit = true;
+    this._fogKey = x0 + ',' + x1 + ',' + y0 + ',' + y1 + ',' + this._fogVer; return this._fogHit = hit;
+  }
   // static belt layer for zoomed-out views (one image per 32x32 chunk)
   invalidate(x, y, w, h) {
     if (!this.bchunks) return;
-    for (let cy = Math.floor((y - 1) / 32); cy <= Math.floor((y + h) / 32); cy++) for (let cx = Math.floor((x - 1) / 32); cx <= Math.floor((x + w) / 32); cx++) this.bchunks.delete(cx + ',' + cy);
+    for (let cy = Math.floor((y - 1) / 32); cy <= Math.floor((y + h) / 32); cy++) for (let cx = Math.floor((x - 1) / 32); cx <= Math.floor((x + w) / 32); cx++) { this.bchunks.delete(cx + ',' + cy); this.bchunks.delete('s' + cx + ',' + cy); }
   }
   drawBeltChunks(c, ox, oy, z, th) {
     const v = this.view, g = this.g; if (!this.bchunks) this.bchunks = new Map();
     for (let cy = Math.floor(v.y0 / 32); cy <= Math.floor(v.y1 / 32); cy++) for (let cx = Math.floor(v.x0 / 32); cx <= Math.floor(v.x1 / 32); cx++) {
-      const key = cx + ',' + cy; let ch = this.bchunks.get(key);
+      const sm = z * this.dpr <= 8.5, key = (sm ? 's' : '') + cx + ',' + cy; let ch = this.bchunks.get(key);
       if (ch === undefined) {
         const list = g.lists.belts.filter(e => e.x >= cx * 32 && e.x < cx * 32 + 32 && e.y >= cy * 32 && e.y < cy * 32 + 32);
         if (!list.length) ch = null;
         else {
-          const P = 16; ch = document.createElement('canvas'); ch.width = ch.height = 32 * P; const cc = ch.getContext('2d');
+          const P = sm ? 8 : 16; ch = document.createElement('canvas'); ch.width = ch.height = 32 * P; const cc = ch.getContext('2d');
           for (const e of list) this.drawBeltLike(cc, e, -cx * 32 * P, -cy * 32 * P, P, 0, th);
         }
         this.bchunks.set(key, ch);
@@ -3396,10 +3457,11 @@ class Renderer {
       this.drawBeltLike(c, Object.assign({ items: [], _curve: -1, tier: b.tier, fluid: b.fluid, role: e.role || 'in', pair: 1, kind: b.kind }, e), sx - (e.x || 0) * z, sy - (e.y || 0) * z, z, 0, th);
       return;
     }
-    c.save(); c.translate(sx, sy); c.scale(z, z);
     const w = b.w, h = b.h;
-    if (z < 8) { c.fillStyle = th.body; c.fillRect(0.05, 0.05, w - 0.1, h - 0.1); c.restore(); return; }
+    if (z < 8) { c.fillStyle = th.body; c.fillRect(sx + 0.05 * z, sy + 0.05 * z, (w - 0.1) * z, (h - 0.1) * z); return; }
     const fn = BDRAW[e.type] || BDRAW._generic;
+    if (z < 26 && !ghost && c === this.c && (!NOCACHE[b.kind] || CACHE_WALL[e.type])) { this.drawCached(c, e, b, fn, sx, sy, z, ph, th); return; }
+    c.save(); c.translate(sx, sy); c.scale(z, z);
     if (z < 26 && !ghost && !NOCACHE[b.kind]) {
       const zq = Math.pow(2, Math.ceil(Math.log2(z) * 3) / 3);
       const lvl = b.kind === 'accumulator' && e.stored != null ? Math.round(Math.min(1, e.stored / b.store) * 8) / 8 : 0; // battery charge, in eighths
@@ -3432,7 +3494,7 @@ class Renderer {
     // status light
     // health bar on damaged buildings
     if (!ghost && e.hp != null && z >= 8) {
-      const f = Math.max(0, e.hp / b.hp); c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(0.12, -0.2, w - 0.24, 0.13);
+      const f = Math.max(0, Math.min(1, e.hp / (RENDER_G && RENDER_G.maxHp ? RENDER_G.maxHp(e) : b.hp))); c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(0.12, -0.2, w - 0.24, 0.13);
       c.fillStyle = f > 0.5 ? '#8be05a' : f > 0.25 ? '#f2b33d' : '#ef5350'; c.fillRect(0.14, -0.18, (w - 0.28) * f, 0.09);
     }
     if (!ghost && e.status && b.kind !== 'container' && b.kind !== 'hub' && b.kind !== 'wall') {
@@ -3448,6 +3510,79 @@ class Renderer {
       }
     }
     c.restore();
+  }
+  // Buildings are pre-rendered once per look (type, direction, state, zoom) and copied to the screen;
+  // only the small live parts (status lamp, health bar, hit flash) are drawn every frame.
+  drawCached(c, e, b, fn, sx, sy, z, ph, th) {
+    const w = b.w, h = b.h, dpr = this.dpr, settled = this._settled;
+    const zq = settled ? Math.round(z * dpr * 8) / 8 : Math.pow(2, Math.ceil(Math.log2(z * dpr) * 3) / 3);
+    const wall = b.kind === 'wall';
+    let links = 0; if (wall) { const L = wallLinks(e); links = L[0] | L[1] << 1 | L[2] << 2 | L[3] << 3; }
+    const lvl = b.kind === 'accumulator' && e.stored != null ? Math.round(Math.min(1, e.stored / b.store) * 8) / 8 : 0;
+    const rid = e.kind === 'crafter' ? e.recipe : null;
+    const icon = z >= 14 ? (rid ? Object.keys(RECIPES[rid].outputs)[0] : e.kind === 'miner' || e.kind === 'pump' ? RES[e.res] : e.kind === 'port_out' || e.kind === 'container' ? e.filter : null) : null;
+    const arrow = !NO_ARROW[b.kind] && !(b.kind === 'container' && e.outOn === false);
+    const work = e.status === 'working' ? 1 : 0;
+    const key = e.type + '|' + e.dir + '|' + th.accent + '|' + zq + '|' + work + '|' + lvl + '|' + (icon || '') + '|' + (arrow ? 1 : 0) + '|' + links;
+    let spr = this.spriteCache[key];
+    if (!spr) {
+      if (this.spriteN > 4000) { this.spriteCache = {}; this.spriteN = 0; }
+      const m = Math.ceil(0.3 * zq) + 1;
+      spr = document.createElement('canvas'); spr.width = Math.ceil(w * zq) + m * 2; spr.height = Math.ceil(h * zq) + m * 2; spr._m = m; spr._zq = zq;
+      const sc = spr.getContext('2d'); sc.translate(m, m); sc.scale(zq, zq);
+      const fake = wall ? { type: e.type, kind: e.kind, id: e.id, x: e.x, y: e.y, dir: e.dir, w, h } : { type: e.type, dir: e.dir, status: work ? 'working' : 'idle', load: work, stored: lvl * (b.store || 0) };
+      fn(sc, fake, 0, th, w, h);
+      if (arrow) {
+        sc.save(); sc.translate(w / 2, h / 2); sc.rotate(e.dir * Math.PI / 2);
+        const ex = (e.dir & 1 ? h : w) / 2;
+        sc.fillStyle = 'rgba(0,0,0,0.35)'; sc.beginPath(); sc.moveTo(ex - 0.02, -0.17); sc.lineTo(ex + 0.16, 0.02); sc.lineTo(ex - 0.02, 0.21); sc.fill();
+        sc.fillStyle = th.accent; sc.beginPath(); sc.moveTo(ex - 0.04, -0.18); sc.lineTo(ex + 0.14, 0); sc.lineTo(ex - 0.04, 0.18); sc.fill();
+        sc.restore();
+      }
+      if (icon) {
+        const s = Math.min(0.9, Math.min(w, h) * 0.42), ix = w / 2 - s / 2, iy = h / 2 - s / 2 + (e.kind === 'miner' || e.kind === 'pump' ? 0.32 : 0.05);
+        if (e.kind !== 'miner' && e.kind !== 'pump') { sc.fillStyle = 'rgba(20,24,30,0.55)'; sc.beginPath(); sc.arc(w / 2, iy + s / 2, s * 0.62, 0, 7); sc.fill(); }
+        sc.imageSmoothingQuality = 'high'; sc.drawImage(iconCanvas(icon), ix, iy, s, s);
+      }
+      this.spriteCache[key] = spr; this.spriteN++;
+    }
+    const m = spr._m;
+    if (settled) { c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(spr, Math.round(sx * dpr) - m, Math.round(sy * dpr) - m); c.setTransform(dpr, 0, 0, dpr, 0, 0); }
+    else { const k = z / spr._zq; c.drawImage(spr, sx - m * k, sy - m * k, spr.width * k, spr.height * k); }
+    // live parts
+    if (e.hitT != null && CUR_T - e.hitT < 0.1) { c.fillStyle = 'rgba(255,80,60,0.35)'; c.fillRect(sx, sy, w * z, h * z); }
+    if (e.hp != null) {
+      const mx = RENDER_G && RENDER_G.maxHp ? RENDER_G.maxHp(e) : b.hp;
+      if (e.hp < mx - 0.5) { const f = Math.max(0, e.hp / mx); c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(sx + 0.12 * z, sy - 0.2 * z, (w - 0.24) * z, 0.13 * z);
+        c.fillStyle = f > 0.5 ? '#8be05a' : f > 0.25 ? '#f2b33d' : '#ef5350'; c.fillRect(sx + 0.14 * z, sy - 0.18 * z, (w - 0.28) * f * z, 0.09 * z); }
+    }
+    if (e.status && b.kind !== 'container' && b.kind !== 'hub' && !wall) {
+      const col = STATUS_COL[e.status] || '#8b96a3', px = Math.max(3, Math.round(0.26 * z * dpr));
+      c.globalAlpha = e.status === 'working' ? 0.75 + 0.25 * Math.sin(ph * 4) : 1;
+      c.drawImage(lampSprite(col, px), sx + 0.17 * z, sy + 0.17 * z, px / dpr, px / dpr); c.globalAlpha = 1;
+      if (e.status !== 'working' && e.status !== 'idle' && e.status !== 'low_power' && z >= 18) {
+        c.fillStyle = col; c.beginPath(); c.arc(sx + (w - 0.3) * z, sy + 0.3 * z, 0.17 * z, 0, 7); c.fill();
+        c.fillStyle = '#1b1f24'; c.font = 'bold ' + (0.26 * z).toFixed(1) + 'px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText(e.status === 'no_power' ? '⚡' : e.status === 'output_full' ? '■' : '!', sx + (w - 0.3) * z, sy + 0.31 * z); c.textAlign = 'start'; c.textBaseline = 'alphabetic';
+      }
+    }
+  }
+  // zoomed out: items as small coloured squares, one path per colour instead of one image per item
+  drawBeltItemsFast(c, ox, oy, z, inView) {
+    const g = this.g, groups = this._itemGroups || (this._itemGroups = new Map()), s = Math.max(1.6, z * 0.36), hs = s / 2;
+    for (const a of groups.values()) a.length = 0;
+    const add = (id, wx, wy) => { const col = itemColor(id); let a = groups.get(col); if (!a) groups.set(col, a = []); a.push(ox + wx * z - hs, oy + wy * z - hs); };
+    for (const e of g.lists.belts) {
+      if (e.fluid || !inView(e)) continue;
+      if (e.items) for (const o of e.items) { if (e.kind === 'ug' && e.role === 'in' && o.p > 0.5) continue; const p = this.itemPos(e, e.kind === 'ug' && e.role === 'in' ? Math.min(o.p, 0.5) : o.p); add(o.it, p[0], p[1]); }
+      if (e.buf && e.buf.length) add(e.buf[0], e.x + 0.5, e.y + 0.5);
+      if (e.slots) for (let i = 0; i < 3; i++) if (e.slots[i]) { add(e.slots[i], e.x + 0.5, e.y + 0.5); break; }
+      if (e.lanes) for (const l of e.lanes) for (const o of l) add(o.it, e.x + 0.5 + DX[o.d] * (o.p - 0.5), e.y + 0.5 + DY[o.d] * (o.p - 0.5));
+    }
+    c.fillStyle = 'rgba(0,0,0,0.45)'; c.beginPath();
+    for (const a of groups.values()) for (let i = 0; i < a.length; i += 2) c.rect(a[i] - 0.6, a[i + 1] - 0.4, s + 1.2, s + 1.2);
+    c.fill();
+    for (const [col, a] of groups) { if (!a.length) continue; c.fillStyle = col; c.beginPath(); for (let i = 0; i < a.length; i += 2) c.rect(a[i], a[i + 1], s, s); c.fill(); }
   }
   buildingIcon(type) {
     if (this.buildingIcons[type]) return this.buildingIcons[type];
@@ -5267,7 +5402,7 @@ const MON_DESC = {
 class App {
   constructor() {
     this.cv = $('#view'); this.r = new Renderer(this.cv); this.audio = new SoundSys();
-    this.settings = Object.assign({ music: 0.05, sfx: 0.6, ambient: 0.35, grid: true, autosave: true, hints: true, uiScale: 1, uiFit: true }, JSON.parse(LS.get('settings') || '{}'));
+    this.settings = Object.assign({ music: 0.05, sfx: 0.6, ambient: 0.35, grid: true, autosave: true, hints: true, uiScale: 1, uiFit: true, gfx: 'auto' }, JSON.parse(LS.get('settings') || '{}'));
     if (!this.settings.v) { if (this.settings.music === 0.45) this.settings.music = 0.05; this.settings.v = 2; } // new quieter default
     Object.assign(this.audio.vol, { music: this.settings.music, sfx: this.settings.sfx, ambient: this.settings.ambient });
     this.tool = null; this.sel = null; this.hover = { x: 0, y: 0, sx: 0, sy: 0 }; this.keys = {};
@@ -5276,7 +5411,7 @@ class App {
     this.tab = 'extraction'; this.search = '';
     this.acc = 0; this.lastT = performance.now(); this.hudT = 0; this.saveT = 0;
     this.g = null; this.modal = null;
-    window.addEventListener('resize', () => { this.r.resize(); this.applyScale(); }); this.r.resize(); this.applyScale();
+    try { if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { this._dl = d; }, () => {}); } catch (er) {} this.r.resMax = this.settings.gfx === 'fast' ? 1 : 2; window.addEventListener('resize', () => { this.r.resize(); this.applyScale(); }); this.r.resize(); this.applyScale();
     $$('[data-ic]').forEach(el => el.insertAdjacentHTML('afterbegin', svgIc(el.dataset.ic, el.closest('.speed') ? 13 : el.classList.contains('wico') ? 16 : 18)));
     this.bindInput(); this.bindHUD();
     // background world for the title screen
@@ -5329,8 +5464,15 @@ class App {
   loadSlot(slot) { try { const s = LS.get('save_' + slot); if (!s) return this.toast('Empty slot', 'err'); this.loadData(JSON.parse(s)); } catch (e) { this.toast('Save is damaged', 'err'); } }
 
   // ---------- main loop ----------
+  applyGfx() { const m = this.settings.gfx || 'auto'; this.r.resMax = m === 'fast' || (m === 'auto' && this._autoLow) ? 1 : 2; this.r.resize(); this.r.spriteCache = {}; this.r.spriteN = 0; if (this.r.bchunks) this.r.bchunks.clear(); }
+  watchFrames(raw) { // Auto graphics: drop to standard resolution if frames stay slow for a few seconds
+    if ((this.settings.gfx || 'auto') !== 'auto' || this._autoLow || this.demo || !this.g || (window.devicePixelRatio || 1) <= 1.05) return;
+    if (raw > 0.2 || document.hidden) return;
+    const f = this._fw || (this._fw = { n: 0, slow: 0, t: 0 }); f.n++; if (raw > 1 / 40) f.slow++; f.t += raw;
+    if (f.t >= 4) { if (f.slow / f.n > 0.6) { this._autoLow = true; this.applyGfx(); this.toast('Graphics set to Fast to keep the game smooth (Settings → Graphics)'); } this._fw = null; }
+  }
   loop(t) {
-    const dt = Math.min(0.1, (t - this.lastT) / 1000); this.lastT = t;
+    const raw = (t - this.lastT) / 1000, dt = Math.min(0.1, raw); this.lastT = t; this.watchFrames(raw);
     const g = this.g;
     if (g) {
       if (this.demo) { this.demoT = (this.demoT || 0) + dt; const h = this.demoHub; if (h) { this.r.camT.x = h.x + Math.sin(this.demoT * 0.05) * 8; this.r.camT.y = h.y + Math.cos(this.demoT * 0.037) * 5; } this.acc += dt; let n = 0; while (this.acc >= TICK && n < 4) { g.step(); this.acc -= TICK; n++; } if (n >= 4) this.acc = 0; g.events.length = 0; }
@@ -5369,7 +5511,7 @@ class App {
       else if (ev.type === 'gate_stage') { this.audio.play('siren'); this.toast('<b>Stage ' + ev.stage + ' of 5 complete</b><small>' + (g.threat.level !== 'off' && g.mode !== 'challenge' ? 'The hives felt it. A siege is coming for the Gate!' : 'Next: ' + esc(GATE_STAGES[ev.stage].name) + '.') + '</small>', 'err', 'skull'); }
       else if (ev.type === 'gate_hit') { this.audio.play('boom'); this.toast('<b>The Stellar Gate is overwhelmed!</b><small>' + (ev.lost ? 'Assembly of this stage restarts from zero.' : 'Its structure held, but defend it.') + '</small>', 'err', 'skull'); }
       else if (ev.type === 'gate_open') { this.audio.play('milestone'); this.gateOpened(); }
-      else if (ev.type === 'depleted') { this.r.depoLayer = null; this.r.minimapDirty = true; this.r.invalidate(ev.x, ev.y, 1, 1); }
+      else if (ev.type === 'depleted') { this.r.clearDeposit(ev.x, ev.y); this.r.minimapDirty = true; this.r.invalidate(ev.x, ev.y, 1, 1); }
       else if (ev.type === 'fail') this.fail(ev.msg);
       else if (ev.type === 'research') { const t = TECHS[ev.id]; this.audio.play('research'); this.toast('<b>Research complete: ' + esc(t.name) + '</b><small>' + esc(t.desc) + '</small>', 'big', 'flask'); this.buildDock(); if (this.modal === 'tech') this.renderModal(); }
       else if (ev.type === 'milestone') { const m = ev.m; this.audio.play('milestone'); let rw = ''; if (m.reward.items) rw = Object.entries(m.reward.items).map(([k, n]) => iconImg(k, 16) + ' ' + n).join('  '); if (m.reward.theme) rw += ' Theme unlocked: ' + THEMES[m.reward.theme].name; this.toast('<b>Milestone: ' + esc(m.name) + '</b><small>Reward: ' + rw + '</small>', 'big', 'trophy'); this.updateHUD(true); }
@@ -5394,17 +5536,27 @@ class App {
     return ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'][((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8];
   }
   ghostAt(x, y) { return this.g.ghosts.find(gh => { const b = BUILDINGS[gh.type]; return x >= gh.x && x < gh.x + b.w && y >= gh.y && y < gh.y + b.h; }); }
-  rebuild(list) {
-    const g = this.g; let n = 0, poor = 0; this.group = [];
+  repairCost(e) { // half the building's price, scaled by the health it has lost
+    const g = this.g, b = BUILDINGS[e.type], m = g.maxHp(e), lost = e.hp == null ? 0 : Math.max(0, 1 - e.hp / m), c = {};
+    if (lost <= 0) return null;
+    const src = Object.assign({}, b.cost); if (e.mount) { const pc = BUILDINGS[e.mount].cost; for (const k in pc) src[k] = (src[k] || 0) + pc[k] * e.w * e.h; }
+    for (const k in src) { const n = Math.ceil(src[k] * 0.5 * lost); if (n > 0) c[k] = n; } return c;
+  }
+  damaged() { const out = []; for (const e of this.g.ents.values()) if (e.hp != null && e.kind !== 'hub' && e.kind !== 'gate' && e.hp < this.g.maxHp(e) - 0.5) out.push(e); return out; }
+  rebuild(list, repair) {
+    const g = this.g; let n = 0, poor = 0, fixed = 0; this.group = [];
     for (const gh of list.slice()) {
       const c = g.canPlace(gh.type, gh.x, gh.y, gh.dir);
       if (c.ok && !c.rotate && !c.upgrade) { if (c.replaced) c.replaced.forEach(o => this.recordRemove(o)); const e = g.place(gh.type, gh.x, gh.y, gh.dir, gh.s); if (e) { n++; this.group.push({ op: 'place', snap: snapEnt(g, e) }); } }
       else if (c.missing) poor++;
     }
     this.pushGroup();
-    if (n) this.audio.play('place');
-    if (list.length > 1 || !n) this.toast(n ? 'Rebuilt ' + n + ' building' + (n > 1 ? 's' : '') + (poor ? ' (' + poor + ' still need resources)' : '') : 'Cannot rebuild: ' + (poor ? 'not enough resources' : 'the space is blocked'), n ? '' : 'err', n ? 'hammer' : 'warn');
+    if (repair) for (const e of this.damaged()) { const c = this.repairCost(e); if (!c) continue; if (g.sandbox || g.canAfford(c)) { if (!g.sandbox) g.pay(c); e.hp = g.maxHp(e); fixed++; } else poor++; }
+    if (n || fixed) this.audio.play('place');
+    const parts = []; if (n) parts.push('rebuilt ' + n); if (fixed) parts.push('repaired ' + fixed);
+    if (list.length > 1 || repair || !n) this.toast(parts.length ? parts.join(', ').replace(/^./, c => c.toUpperCase()) + (poor ? ' (' + poor + ' still need resources)' : '') : poor ? 'Not enough resources' : 'Nothing to rebuild or repair', parts.length ? '' : 'err', parts.length ? 'hammer' : 'warn');
   }
+
 
   // ---------- toasts / tooltips ----------
   toast(html, cls, ic) {
@@ -5478,7 +5630,7 @@ class App {
       const rc = e.target.getBoundingClientRect(); const move = (ev) => { this.r.camT.x = (ev.clientX - rc.left) / rc.width * this.g.W; this.r.camT.y = (ev.clientY - rc.top) / rc.height * this.g.H; };
       move(e); const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); }; window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
     });
-    $('#rebuild').addEventListener('click', (e) => { e.stopPropagation(); this.rebuild(this.g.ghosts); });
+    $('#rebuild').addEventListener('click', (e) => { e.stopPropagation(); this.rebuild(this.g.ghosts, true); });
     $('#threat-w').addEventListener('click', () => { const g = this.g, w = g.threat.warn || g.enemies[0]; if (w) { this.r.camT.x = w.x; this.r.camT.y = w.y; } });
     $('#mm-home').addEventListener('click', () => { const h = [...this.g.ents.values()].find(x => x.kind === 'hub'); this.r.camT.x = h.x + 1.5; this.r.camT.y = h.y + 1.5; this.audio.play('click'); });
     $('#objective').addEventListener('click', (e) => { if (e.target.closest('.collapse')) { $('#objective').classList.toggle('min'); this.updateHUD(true); } });
@@ -5526,8 +5678,10 @@ class App {
       tw.classList.toggle('raid', raid || !!t.warn);
       $('#th-lbl').textContent = raid ? 'Monsters' : t.warn ? 'Raid incoming' : 'Next raid' + (g.isBossRaid(t.raidNo + 1) ? ' · boss' : '');
       $('#th-txt').textContent = raid ? g.enemies.length + ' attacking' : !t.armed && !g.raidsReady() ? 'After Military I' : isFinite(t.nextRaid) ? fmtT(Math.max(0, t.nextRaid - g.time)) : '—';
-      const rb = $('#rebuild'); rb.classList.toggle('hidden', !g.ghosts.length);
-      if (g.ghosts.length) rb.innerHTML = svgIc('hammer', 14) + 'Rebuild ' + g.ghosts.length;
+      const dmg = this.damaged(), rb = $('#rebuild'); rb.classList.toggle('hidden', !g.ghosts.length && !dmg.length);
+      if (g.ghosts.length || dmg.length) { let cost = {}; for (const e of dmg) { const c = this.repairCost(e); for (const k in c) cost[k] = (cost[k] || 0) + c[k]; }
+        rb.innerHTML = svgIc('hammer', 14) + (g.ghosts.length && dmg.length ? 'Rebuild ' + g.ghosts.length + ' · repair ' + dmg.length : g.ghosts.length ? 'Rebuild ' + g.ghosts.length : 'Repair ' + dmg.length);
+        rb.dataset.tip = 't:Rebuild and repair|Rebuilds destroyed buildings at full price and repairs damaged ones for half the price of the health they lost.' + (dmg.length ? ' Repairs cost: ' + Object.entries(cost).map(([k, n]) => n + ' ' + ITEMS[k].name).join(', ') + '.' : ''); }
     }
     const boss = g.enemies.find(e => ENEMY[e.t].boss);
     $('#bossbar').classList.toggle('hidden', !boss);
@@ -5615,7 +5769,7 @@ class App {
   updateHints() {
     const t = this.tool, el = $('#hints'); let h = '';
     if (!t) h = '';
-    else if (t.kind === 'build') { const b = BUILDINGS[t.type]; h = '<b>' + esc(b.name) + '</b> · Click to place' + (b.kind === 'belt' ? ', drag to lay a line' : b.upgrades ? ' — click a ' + esc(BUILDINGS[b.upgrades].name) + ' to upgrade it (drag over several)' : b.kind === 'turret' ? ' — click it onto Turret Platforms to mount it (platforms are refunded)' : ONBELT[b.kind] || (!BELTLIKE[b.kind] && b.cat !== 'extraction') ? ' — can go straight onto belts (they are refunded)' : b.w === 1 ? ', drag for a row' : '') + ' · <b>R</b> rotate · <b>Right-click</b> cancel'; if (t.moving) h = '<b>Moving ' + esc(b.name) + '</b> · Click to drop · <b>R</b> rotate · <b>Esc</b> cancel (it stays refunded)'; }
+    else if (t.kind === 'build') { const b = BUILDINGS[t.type]; h = '<b>' + esc(b.name) + '</b> · Click to place' + (b.kind === 'belt' ? ', drag to lay a line' : b.kind === 'wall' ? ', drag to lay a line — drop it on a weaker wall' + (b.platform ? ' or under a turret' : '') + ' to upgrade it' : b.upgrades ? ' — click a ' + esc(BUILDINGS[b.upgrades].name) + ' to upgrade it (drag over several)' : b.kind === 'turret' ? ' — click it onto Turret Platforms to mount it (platforms are refunded)' : ONBELT[b.kind] || (!BELTLIKE[b.kind] && b.cat !== 'extraction') ? ' — can go straight onto belts (they are refunded)' : b.w === 1 ? ', drag for a row' : '') + ' · <b>R</b> rotate · <b>Right-click</b> cancel'; if (t.moving) h = '<b>Moving ' + esc(b.name) + '</b> · Click to drop · <b>R</b> rotate · <b>Esc</b> cancel (it stays refunded)'; }
     else if (t.kind === 'decon') h = '<b>Deconstruct</b> (Del) · Click or drag a box to remove · <b>Right-click</b> exit';
     else if (t.kind === 'move') h = '<b>Move</b> · Click a building to pick it up';
     else if (t.kind === 'bpcap') h = '<b>Copy area</b> · Drag a box around buildings to copy them';
@@ -6346,6 +6500,16 @@ class App {
       case 'loadslot': this.loadSlot(v); break;
       case 'delslot': LS.del('save_' + v); LS.del('meta_' + v); this._modalH = null; this.renderModal(); break;
       case 'export': this.openModal('export'); break;
+      case 'expfile': { const txt = this.exportText(v); if (!txt) { this.toast('That save is empty', 'err'); break; }
+        const fname = 'cogfield-' + (v === 'cur' ? 'game' : v === 'auto' ? 'autosave' : 'slot' + v) + '-' + new Date().toISOString().slice(0, 10) + '.json';
+        const plain = () => { try { const blob = new Blob([txt], { type: 'application/json' }), url = URL.createObjectURL(blob), aEl = document.createElement('a'); aEl.href = url; aEl.download = fname; document.body.appendChild(aEl); aEl.click(); aEl.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000); this.toast('Save file downloaded'); } catch (er) { this.toast('Download failed — use Copy text instead', 'err'); } };
+        // inside the Claude artifact viewer a page may only save files through its downloads capability
+        const dl = this._dl;
+        if (dl) dl.save({ filename: fname, data: txt }).then(() => this.toast('Save file downloaded'), (er) => { if (er && er.code !== 'declined') this.toast('Download is not available here — use Copy text instead', 'err'); });
+        else plain();
+        break; }
+      case 'exptext': { const txt = this.exportText(v); if (!txt) break; const done = () => this.toast('Save copied to clipboard — paste it into a text file to keep it');
+        (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(done, () => { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (er) { this.toast('Copy failed', 'err'); } ta.remove(); }); break; }
       case 'copyexp': { const ta = $('#exptxt'); ta.select(); (navigator.clipboard ? navigator.clipboard.writeText(ta.value) : Promise.reject()).then(() => this.toast('Save copied to clipboard'), () => { try { document.execCommand('copy'); this.toast('Save copied'); } catch (er) { this.toast('Select the text and copy it manually', 'err'); } }); break; }
       case 'importtxt': { try { this.loadData(JSON.parse($('#imptxt').value)); } catch (er) { this.toast('That text is not a valid save', 'err'); } break; }
       case 'importfile': $('#fileIn').click(); break;
@@ -6478,7 +6642,7 @@ class App {
     const slots = ['auto', '1', '2', '3'];
     return slots.map(s => {
       const m = this.slotMeta(s);
-      const meta = m ? '<b>' + (s === 'auto' ? 'Autosave' : 'Slot ' + s) + '</b>' + ({ standard: 'Standard', sandbox: 'Sandbox', challenge: 'Challenge' }[m.mode] || '') + ' · ' + fmtT(m.time) + ' played · ' + m.ents + ' buildings' + (m.mode === 'standard' ? ' · milestone ' + Math.min(13, m.milestone + 1) : '') + '<br>' + new Date(m.savedAt).toLocaleString() : '<b>' + (s === 'auto' ? 'Autosave' : 'Slot ' + s) + '</b>Empty';
+      const meta = m ? '<b>' + (s === 'auto' ? 'Autosave' : 'Slot ' + s) + '</b>' + ({ standard: 'Standard', sandbox: 'Sandbox', challenge: 'Challenge' }[m.mode] || '') + ' · ' + fmtT(m.time) + ' played · ' + m.ents + ' buildings' + (m.mode === 'standard' ? ' · milestone ' + Math.min(MILESTONES.length, m.milestone + 1) : '') + '<br>' + new Date(m.savedAt).toLocaleString() : '<b>' + (s === 'auto' ? 'Autosave' : 'Slot ' + s) + '</b>Empty';
       let btns = '';
       if (which === 'save' && s !== 'auto') btns += '<button class="btn pri" data-m="saveslot" data-v="' + s + '">' + (m ? 'Overwrite' : 'Save') + '</button>';
       if (which === 'load' && m) btns += '<button class="btn pri" data-m="loadslot" data-v="' + s + '">Load</button>';
@@ -6487,22 +6651,28 @@ class App {
     }).join('') + '<p style="color:var(--ink3);font-size:12.5px">Saves live in this browser. Use Export to keep a copy elsewhere. The game autosaves every minute.</p>';
   }
   exportHTML() {
-    const txt = this.demo ? '' : JSON.stringify(this.saveData());
-    return (this.demo ? '' : '<h4 style="margin:0 0 6px;font-size:12px;color:var(--ink3)">Export current game</h4><textarea id="exptxt" readonly>' + esc(txt) + '</textarea><div class="btnrow"><button class="btn pri" data-m="copyexp">Copy to clipboard</button><span style="color:var(--ink3);font-size:12px;align-self:center">' + (txt.length / 1024).toFixed(0) + ' KB</span></div>') +
+    const rows = [];
+    if (!this.demo) rows.push({ key: 'cur', name: 'Current game', meta: fmtT(this.g.time) + ' played · ' + this.g.ents.size + ' buildings' });
+    for (const s of ['auto', '1', '2', '3']) { const m = this.slotMeta(s); if (m && LS.get('save_' + s)) rows.push({ key: s, name: s === 'auto' ? 'Autosave' : 'Slot ' + s, meta: ({ standard: 'Standard', sandbox: 'Sandbox', challenge: 'Challenge' }[m.mode] || '') + ' · ' + fmtT(m.time) + ' played · ' + m.ents + ' buildings' }); }
+    const list = rows.length ? rows.map(r => '<div class="slotrow"><div class="meta"><b>' + r.name + '</b>' + r.meta + '</div><button class="btn pri" data-m="expfile" data-v="' + r.key + '">Download file</button><button class="btn" data-m="exptext" data-v="' + r.key + '">Copy text</button></div>').join('') : '<p style="color:var(--ink3)">No saved worlds yet. Start a game and save it first.</p>';
+    return '<h4 style="margin:0 0 6px;font-size:12px;color:var(--ink3)">Export a world</h4>' + list +
       '<h4 style="margin:18px 0 6px;font-size:12px;color:var(--ink3)">Import</h4><textarea id="imptxt" placeholder="Paste exported save text here"></textarea><div class="btnrow"><button class="btn pri" data-m="importtxt">Load pasted save</button><button class="btn" data-m="importfile">Open save file…</button></div>';
   }
+  exportText(key) { return key === 'cur' ? JSON.stringify(this.saveData()) : LS.get('save_' + key); }
   settingsHTML() {
     const s = this.settings;
     const row = (k, n) => '<div class="setrow"><span>' + n + '</span><input type="range" min="0" max="1" step="0.05" value="' + s[k] + '" data-set="' + k + '" aria-label="' + n + '"><span id="sv-' + k + '">' + Math.round(s[k] * 100) + '</span></div>';
     const tog = (k, n) => '<div class="setrow"><span>' + n + '</span><div class="seg"><button data-tog="' + k + '" data-v="1" class="' + (s[k] ? 'on' : '') + '">On</button><button data-tog="' + k + '" data-v="0" class="' + (!s[k] ? 'on' : '') + '">Off</button></div><span></span></div>';
     const g = this.g, thr = !this.demo && g.mode !== 'challenge' ? '<div class="setrow"><span>Monster threat</span><div class="seg">' + Object.entries(THREAT).map(([k, v]) => '<button data-thr="' + k + '" class="' + (g.threat.level === k ? 'on' : '') + '">' + v.name + '</button>').join('') + '</div><span></span></div><p style="color:var(--ink3);font-size:12.5px;margin:-4px 0 10px">' + esc(THREAT[g.threat.level].desc) + '</p>' : '';
     const zr = '<div class="setrow"><span>Interface size</span><input type="range" min="0.6" max="1.5" step="0.05" value="' + s.uiScale + '" data-set="uiScale" aria-label="Interface size"><span id="sv-uiScale">' + Math.round(s.uiScale * 100) + '</span></div>';
-    return thr + zr + tog('uiFit', 'Fit to window') + row('music', 'Music') + row('sfx', 'Sound effects') + row('ambient', 'Ambient') + tog('grid', 'Grid lines (G)') + tog('hints', 'Objective hints') + tog('autosave', 'Autosave');
+    const gfx = '<div class="setrow"><span>Graphics</span><div class="seg">' + [['auto', 'Auto'], ['sharp', 'Sharp'], ['fast', 'Fast']].map(([k, n]) => '<button data-gfx="' + k + '" class="' + ((s.gfx || 'auto') === k ? 'on' : '') + '">' + n + '</button>').join('') + '</div><span></span></div><p style="color:var(--ink3);font-size:12.5px;margin:-4px 0 10px">Fast renders at standard resolution, which helps big factories on high-resolution screens. Auto switches to it by itself when the game starts to stutter.</p>';
+    return thr + zr + tog('uiFit', 'Fit to window') + gfx + row('music', 'Music') + row('sfx', 'Sound effects') + row('ambient', 'Ambient') + tog('grid', 'Grid lines (G)') + tog('hints', 'Objective hints') + tog('autosave', 'Autosave');
   }
   bindSettings() {
     $$('[data-set]').forEach(el => el.addEventListener(el.dataset.set === 'uiScale' ? 'change' : 'input', () => { const k = el.dataset.set; this.settings[k] = +el.value; $('#sv-' + k).textContent = Math.round(el.value * 100); if (k === 'uiScale') { this.applyScale(); this.saveSettings(); return; } this.audio.vol[k] = +el.value; this.audio.init(); this.audio.applyVol(); this.saveSettings(); }));
     $$('[data-set=uiScale]').forEach(el => el.addEventListener('input', () => { $('#sv-uiScale').textContent = Math.round(el.value * 100); }));
     $$('[data-thr]').forEach(el => el.addEventListener('click', () => { this.g.setThreat(el.dataset.thr); if (el.dataset.thr !== 'off' && !this.g.nests.length) this.g.genNests(); this._modalH = null; this.renderModal(); this.updateHUD(true); }));
+    $$('[data-gfx]').forEach(el => el.addEventListener('click', () => { this.settings.gfx = el.dataset.gfx; this.saveSettings(); this._autoLow = false; this.applyGfx(); this._modalH = null; this.renderModal(); }));
     $$('[data-tog]').forEach(el => el.addEventListener('click', () => { this.settings[el.dataset.tog] = el.dataset.v === '1'; this.saveSettings(); this.applyScale(); this._modalH = null; this.renderModal(); this._objH = null; }));
   }
   saveSettings() { LS.set('settings', JSON.stringify(this.settings)); }

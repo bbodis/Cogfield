@@ -380,7 +380,7 @@ body.resizing,body.resizing *{user-select:none}
 
 <script>
 {
-const GAME_VERSION = '1.27 · 2026-12-13';
+const GAME_VERSION = '1.28 · 2026-12-13';
 // ===================== DATA: items, recipes, buildings, techs, milestones =====================
 // Everything here is data-driven: tweak numbers without touching simulation code.
 const ITEMS = {};
@@ -710,9 +710,9 @@ const CHALLENGES = [
 
 const THREAT = {
   off: { name: 'Off', desc: 'No monsters at all.', mul: 0 },
-  peaceful: { name: 'Peaceful', desc: 'Rare, small raids. First raid after 20 minutes.', grace: 1200, interval: 540, mul: 0.5 },
-  normal: { name: 'Normal', desc: 'Raids every ~6 minutes after a 12-minute quiet start. Bosses every 5th raid.', grace: 720, interval: 360, mul: 1 },
-  hard: { name: 'Hard', desc: 'Frequent, larger raids after 7 minutes.', grace: 420, interval: 270, mul: 1.6 },
+  peaceful: { name: 'Peaceful', desc: 'Small raids, 18 minutes after the previous one is beaten.', grace: 1200, interval: 1080, mul: 0.5 },
+  normal: { name: 'Normal', desc: 'A raid 12 minutes after the previous one is beaten. Bosses every 5th raid.', grace: 720, interval: 720, mul: 1 },
+  hard: { name: 'Hard', desc: 'Larger raids, 9 minutes after the previous one is beaten.', grace: 420, interval: 540, mul: 1.6 },
 };
 
 const START_INV = { iron_plate: 60, copper_plate: 20, stone: 40, wood: 20, coal: 10 };
@@ -2066,8 +2066,7 @@ Object.assign(Game.prototype, {
       this.spawnEnemy(pick, p.x + Math.cos(a) * d, p.y + Math.sin(a) * d, n);
     }
     t.active = n; t.warned = false; t.warn = null;
-    const c = this.threatCfg();
-    t.nextRaid = this.time + (c.interval || 360) * Math.max(0.6, 1 - n * 0.02);
+    t.nextRaid = Infinity; // the countdown restarts only once this raid has been beaten
     this.emit({ type: 'raid', n, count, x: p.x, y: p.y, force: !!force });
   },
 
@@ -2128,9 +2127,10 @@ Object.assign(Game.prototype, {
         t.nextRaid = Infinity; t.warned = false; t.warn = null;
         if (this.raidsReady()) { t.armed = 1; t.nextRaid = this.time + Math.max(240, this.threatCfg().interval || 360); this.emit({ type: 'raids_armed', at: t.nextRaid }); }
       } else {
-        if (!isFinite(t.nextRaid)) t.nextRaid = this.time + (this.threatCfg().interval || 360);
-        if (!t.warned && this.time >= t.nextRaid - 30) { t.warned = true; t.warn = this.raidPoint(); this.emit({ type: 'raid_warn', x: t.warn.x, y: t.warn.y, boss: this.isBossRaid(t.raidNo + 1), n: t.raidNo + 1 }); }
-        if (this.time >= t.nextRaid) this.spawnRaid();
+        if (t.active) { t.nextRaid = Infinity; t.warned = false; t.warn = null; } // a raid is still on: no countdown
+        else if (!isFinite(t.nextRaid)) t.nextRaid = this.time + (this.threatCfg().interval || 720);
+        if (!t.active && !t.warned && this.time >= t.nextRaid - 30) { t.warned = true; t.warn = this.raidPoint(); this.emit({ type: 'raid_warn', x: t.warn.x, y: t.warn.y, boss: this.isBossRaid(t.raidNo + 1), n: t.raidNo + 1 }); }
+        if (!t.active && this.time >= t.nextRaid) this.spawnRaid();
       }
     }
     if (this._dirtyFlowCheck !== this.ents.size) { this._dirtyFlowCheck = this.ents.size; this._flowDirty = true; }
@@ -2154,9 +2154,11 @@ Object.assign(Game.prototype, {
     }
     this.updateProjectiles(dt);
     this.updateFires(dt);
-    if (this.enemies.some(e => e.hp <= 0)) {
-      this.enemies = this.enemies.filter(e => e.hp > 0);
-      if (t.active && !this.enemies.some(e => e.raid === t.active)) { t.survived++; this.emit({ type: 'raid_over', n: t.active }); t.active = 0; }
+    if (this.enemies.some(e => e.hp <= 0)) this.enemies = this.enemies.filter(e => e.hp > 0);
+    if (t.active && (this.tick % 15 === 0) && !this.enemies.some(e => e.raid === t.active)) { // raid beaten: start the countdown to the next one
+      t.survived++; const n = t.active; t.active = 0;
+      if (t.armed && t.level !== 'off') t.nextRaid = this.time + (this.threatCfg().interval || 720);
+      this.emit({ type: 'raid_over', n, next: t.nextRaid - this.time });
     }
     if (this.fx.length > 400) this.fx.splice(0, this.fx.length - 400);
   },
@@ -2541,7 +2543,7 @@ Object.assign(Game.prototype, {
     this.sendRaid(Math.max(keep, 8) + 18, gate.wave % 3 === 0 ? BOSS_ORDER[7 + (gate.wave / 3) % 6] : null);
     this._eliteBonus = 0; t.raidNo = keep;
   },
-  clearMonsters() { this.enemies = []; this.proj = []; this.fires = []; this.threat.active = 0; },
+  clearMonsters() { this.enemies = []; this.proj = []; this.fires = []; }, // a cleared raid counts as beaten on the next check
   saveCombat() {
     const r = (v) => Math.round(v * 100) / 100;
     return {
@@ -5554,7 +5556,7 @@ class App {
       else if (ev.type === 'challenge') { this.audio.play('milestone'); this.challengeComplete(ev); }
       else if (ev.type === 'raid_warn') { if (this._warnN === ev.n + ':' + Math.round(g.threat.nextRaid)) continue; this._warnN = ev.n + ':' + Math.round(g.threat.nextRaid); this.audio.play('siren'); this.toast('<b>Raid incoming from the ' + this.compass(ev.x, ev.y) + ' in 30 s</b><small>' + (ev.boss ? 'A boss leads this raid! ' : '') + 'Raid ' + ev.n + ' — check your turrets and ammo.</small>', 'big err', 'skull'); }
       else if (ev.type === 'raid') { this.toast('<b>Raid ' + ev.n + ': ' + ev.count + ' monsters</b><small>They are heading for your buildings.</small>', 'err', 'skull'); }
-      else if (ev.type === 'raid_over') { this.audio.play('research'); this.toast('<b>Raid ' + ev.n + ' repelled</b><small>' + (g.ghosts.length ? g.ghosts.length + ' destroyed building(s) can be rebuilt from the top bar.' : 'No losses.') + '</small>', 'big', 'shield'); }
+      else if (ev.type === 'raid_over') { this.audio.play('research'); this.toast('<b>Raid ' + ev.n + ' repelled</b><small>' + (g.ghosts.length ? g.ghosts.length + ' destroyed building(s) can be rebuilt from the top bar. ' : 'No losses. ') + (isFinite(ev.next) && ev.next > 0 ? 'Next raid in ' + fmtT(ev.next) + '.' : '') + '</small>', 'big', 'shield'); }
       else if (ev.type === 'boss') { this.audio.play('roar'); const d = ENEMY[ev.bt]; this.toast('<b>' + esc(d.name) + ' approaches!</b><small>' + esc(d.title) + '. ' + esc(d.intro || '') + '</small>', 'big err', 'skull'); }
       else if (ev.type === 'boss_dead') { this.audio.play('milestone'); this.toast('<b>' + esc(ENEMY[ev.bt].name) + ' defeated!</b><small>The swarm falls back.</small>', 'big', 'trophy'); }
       else if (ev.type === 'destroyed') { const e = ev.ent; this.r.invalidate(e.x, e.y, e.w, e.h); this.audio.play('boom'); const now = performance.now(); if (!this._lastDest || now - this._lastDest > 5000) { this._lastDest = now; this.toast('<b>' + esc(BUILDINGS[e.type].name) + ' destroyed</b><small>Click its red outline to rebuild it.</small>', 'err', 'warn'); } }

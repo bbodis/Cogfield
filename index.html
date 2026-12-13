@@ -380,7 +380,7 @@ body.resizing,body.resizing *{user-select:none}
 
 <script>
 {
-const GAME_VERSION = '1.26 · 2026-12-13';
+const GAME_VERSION = '1.27 · 2026-12-13';
 // ===================== DATA: items, recipes, buildings, techs, milestones =====================
 // Everything here is data-driven: tweak numbers without touching simulation code.
 const ITEMS = {};
@@ -728,6 +728,23 @@ const GATE_STAGES = [
 const RES_RATE = { 8: 0.25 };   // Aetherite is cut slowly
 const AETHER_AMOUNT = 360;      // units per Aetherite tile before it runs dry
 
+// ----- upgrade chains: a later building can be placed straight onto an earlier one of the same chain -----
+const UPGRADE_CHAINS = [
+  ['basic_miner', 'electric_miner'],
+  ['stone_furnace', 'electric_furnace'],
+  ['assembler', 'adv_assembler'],
+  ['coal_generator', 'heavy_generator', 'fusion_reactor'],
+  ['battery_bank', 'accumulator', 'capacitor_array', 'quantum_battery'],
+  ['belt', 'fast_belt', 'express_belt'],
+  ['underground', 'fast_underground', 'express_underground'],
+  ['sentry_gun', 'gun_turret'],
+  ['palisade', 'stone_wall', 'spiked_wall', 'steel_wall', 'shield_wall'],
+  ['turret_platform', 'steel_platform'],
+];
+const UPG = {}; UPGRADE_CHAINS.forEach((c, ci) => c.forEach((t, i) => { UPG[t] = { c: ci, i }; }));
+function isUpgrade(from, to) { const a = UPG[from], b = UPG[to]; return !!(a && b && a.c === b.c && b.i > a.i); }
+function upgradesFrom(to) { const b = UPG[to]; return b ? UPGRADE_CHAINS[b.c].slice(0, b.i) : []; }
+
 // ===================== WORLD GENERATION =====================
 const RES = [null, 'iron_ore', 'copper_ore', 'coal', 'stone', 'wood', 'crude_oil', 'sand', 'aetherite'];
 const RES_ID = { iron_ore: 1, copper_ore: 2, coal: 3, stone: 4, wood: 5, crude_oil: 6, sand: 7, aetherite: 8 };
@@ -1004,6 +1021,13 @@ class Game {
       const occ = this.grid[k];
       if (occ) {
         const o = this.ents.get(occ);
+        if (b.kind === 'ug' && o.kind === 'ug' && isUpgrade(o.type, type)) {
+          const ends = [o]; const p = o.pair && this.ents.get(o.pair); if (p) ends.push(p);
+          const pay = {}; for (const e2 of ends) { for (const kk in b.cost) pay[kk] = (pay[kk] || 0) + b.cost[kk]; for (const kk in BUILDINGS[e2.type].cost) pay[kk] = (pay[kk] || 0) - BUILDINGS[e2.type].cost[kk]; }
+          for (const kk in pay) if (pay[kk] <= 0) delete pay[kk];
+          if (!this.canAfford(pay)) return { ok: false, reason: 'Not enough resources', missing: this.missingFor(pay) };
+          return { ok: true, ugUpgrade: ends };
+        }
         if (b.kind === 'belt' && o.kind === 'belt' && !!o.fluid === !!b.fluid && b.w === 1) { replace = o; continue; }
         if (ONBELT[b.kind] && o.kind === 'belt' && !!o.fluid === !!b.fluid && b.w === 1) { replaceBelt = o; if (!replaced.includes(o)) replaced.push(o); continue; }
         if (!BELTLIKE[b.kind] && b.cat !== 'extraction' && BELTLIKE[o.kind]) { if (!replaced.includes(o)) replaced.push(o); continue; } // machines (not miners) may be dropped over belts
@@ -1017,7 +1041,13 @@ class Game {
           if (!this.canAfford(pay)) return { ok: false, reason: 'Not enough resources', missing: this.missingFor(pay) };
           return { ok: true, mountUpgrade: o, pay, back };
         }
-        if (b.upgrades && o.type === b.upgrades && o.x === x && o.y === y) { upgradeFrom = o; if (!replaced.includes(o)) replaced.push(o); continue; } // e.g. electric miner over a basic miner
+        { // upgrades: a better building of the same chain (or another turret of the same size) dropped over an older one
+          const swapTurret = b.kind === 'turret' && o.kind === 'turret' && o.type !== type && o.w === b.w && o.h === b.h;
+          if ((isUpgrade(o.type, type) || swapTurret) && o.x >= x && o.y >= y && o.x + o.w <= x + b.w && o.y + o.h <= y + b.h) {
+            if (!replaced.includes(o)) { replaced.push(o); if (b.kind === 'turret' && o.mount) { fort += BUILDINGS[o.mount].hp * o.w * o.h; if (!mount || BUILDINGS[o.mount].hp > BUILDINGS[mount].hp) mount = o.mount; } }
+            upgradeFrom = o; if (!isUpgrade(o.type, type)) downgrade = true; continue;
+          }
+        }
         return { ok: false, reason: 'Space occupied' };
       }
     }
@@ -1056,6 +1086,10 @@ class Game {
         const fort = b.hp * n; o.mount = type; o.fort = Math.round(fort / n * 0.75 + fort * 0.25);
         if (o.hp != null) o.hp = this.maxHp(o) * frac;
         this.emit({ type: 'place', ent: o }); return o;
+      }
+      if (c.ugUpgrade) { // both ends change tier together, keeping their pairing and the items inside
+        for (const o of c.ugUpgrade) { this.refund(BUILDINGS[o.type].cost); this.pay(b.cost); o.type = type; o.tier = b.tier; this.emit({ type: 'rotate', ent: o }); }
+        this._topoDirty = true; this._dirtyLists = true; return c.ugUpgrade[0];
       }
       if (c.upgrade) {
         const o = c.upgrade; this.refund(BUILDINGS[o.type].cost); this.pay(b.cost);
@@ -5781,7 +5815,7 @@ class App {
   updateHints() {
     const t = this.tool, el = $('#hints'); let h = '';
     if (!t) h = '';
-    else if (t.kind === 'build') { const b = BUILDINGS[t.type]; h = '<b>' + esc(b.name) + '</b> · Click to place' + (b.kind === 'belt' ? ', drag to lay a line' : b.kind === 'wall' ? ', drag to lay a line — click an existing wall to swap it in place' + (b.platform ? ', or click a turret to reinforce its platform' : '') : b.upgrades ? ' — click a ' + esc(BUILDINGS[b.upgrades].name) + ' to upgrade it (drag over several)' : b.kind === 'turret' ? ' — click it onto Turret Platforms to mount it (platforms are refunded)' : ONBELT[b.kind] || (!BELTLIKE[b.kind] && b.cat !== 'extraction') ? ' — can go straight onto belts (they are refunded)' : b.w === 1 ? ', drag for a row' : '') + ' · <b>R</b> rotate · <b>Right-click</b> cancel'; if (t.moving) h = '<b>Moving ' + esc(b.name) + '</b> · Click to drop · <b>R</b> rotate · <b>Esc</b> cancel (it stays refunded)'; }
+    else if (t.kind === 'build') { const b = BUILDINGS[t.type]; h = '<b>' + esc(b.name) + '</b> · Click to place' + (b.kind === 'belt' ? ', drag to lay a line' : b.kind === 'wall' ? ', drag to lay a line — click an existing wall to swap it in place' + (b.platform ? ', or click a turret to reinforce its platform' : '') : upgradesFrom(t.type).length ? ' — click a ' + upgradesFrom(t.type).map(k => esc(BUILDINGS[k].name)).join(' / ') + ' to upgrade it in place (drag over several)' : b.kind === 'turret' ? ' — click it onto Turret Platforms to mount it (platforms are refunded)' : ONBELT[b.kind] || (!BELTLIKE[b.kind] && b.cat !== 'extraction') ? ' — can go straight onto belts (they are refunded)' : b.w === 1 ? ', drag for a row' : '') + ' · <b>R</b> rotate · <b>Right-click</b> cancel'; if (t.moving) h = '<b>Moving ' + esc(b.name) + '</b> · Click to drop · <b>R</b> rotate · <b>Esc</b> cancel (it stays refunded)'; }
     else if (t.kind === 'decon') h = '<b>Deconstruct</b> (Del) · Click or drag a box to remove · <b>Right-click</b> exit';
     else if (t.kind === 'move') h = '<b>Move</b> · Click a building to pick it up';
     else if (t.kind === 'bpcap') h = '<b>Copy area</b> · Drag a box around buildings to copy them';
@@ -5980,7 +6014,9 @@ class App {
   // where the build tool would place: centred on the cursor, or snapped onto a building it can upgrade
   placeSpot(type, x, y, dir) {
     const b = BUILDINGS[type], g = this.g;
-    if (b.upgrades) { const o = g.entAt(x, y); if (o && o.type === b.upgrades) return { px: o.x, py: o.y, dir: o.dir, from: o }; }
+    const o = g.entAt(x, y);
+    if (o && o.type !== type && !BELTLIKE[b.kind] && b.kind !== 'wall' && (isUpgrade(o.type, type) || (b.kind === 'turret' && o.kind === 'turret' && o.w === b.w && o.h === b.h))) // cover the old building, centred on it
+      return { px: o.x - Math.floor((b.w - o.w) / 2), py: o.y - Math.floor((b.h - o.h) / 2), dir: o.dir, from: o };
     return { px: b.w > 1 ? x - Math.floor((b.w - 1) / 2) : x, py: b.h > 1 ? y - Math.floor((b.h - 1) / 2) : y, dir };
   }
   tryBuild(x, y, dir, first) {
@@ -5997,6 +6033,8 @@ class App {
     let e;
     if (c.rotate) { this.group.push({ op: 'rotate', x: px, y: py, prev: c.rotate.dir }); g.rotate(c.rotate, dir); e = c.rotate; this.audio.play('rotate'); }
     else if (c.upgrade) { this.group.push({ op: 'upgrade', x: px, y: py, prevType: c.upgrade.type, dir: c.upgrade.dir }); e = g.place(tool.type, px, py, dir); this.audio.play('place'); }
+    else if (c.ugUpgrade) { for (const o of c.ugUpgrade) this.group.push({ op: 'upgrade', x: o.x, y: o.y, prevType: o.type, dir: o.dir }); e = g.place(tool.type, px, py, dir); this.audio.play('place'); }
+    else if (c.mountUpgrade) { const o = c.mountUpgrade; this.group.push({ op: 'mount', x: o.x, y: o.y, prev: o.mount || null, fort: o.fort || 0 }); e = g.place(tool.type, px, py, dir); this.audio.play('place'); }
     else {
       if (c.replaced) c.replaced.forEach(o => this.recordRemove(o));
       e = g.place(tool.type, px, py, dir, settings); if (e) { this.group.push({ op: 'place', snap: snapEnt(g, e) }); this.audio.play('place'); }
@@ -6035,6 +6073,7 @@ class App {
       if (o.op === 'place') { const e = g.entAt(o.snap.x, o.snap.y); if (e && e.type === o.snap.type) g.remove(e); }
       else if (o.op === 'remove') { const c = g.canPlace(o.snap.type, o.snap.x, o.snap.y, o.snap.dir); if (c.ok && !c.rotate && !c.upgrade) g.place(o.snap.type, o.snap.x, o.snap.y, o.snap.dir, o.snap.s); else fails++; }
       else if (o.op === 'rotate') { const e = g.entAt(o.x, o.y); if (e) g.rotate(e, o.prev); }
+      else if (o.op === 'mount') { const e = g.entAt(o.x, o.y); if (e && e.mount) { const n = e.w * e.h; for (let i = 0; i < n; i++) { g.refund(BUILDINGS[e.mount].cost); if (o.prev) g.pay(BUILDINGS[o.prev].cost); } const frac = e.hp == null ? 1 : e.hp / g.maxHp(e); e.mount = o.prev; e.fort = o.fort; if (e.hp != null) e.hp = g.maxHp(e) * frac; } }
       else if (o.op === 'upgrade') { const e = g.entAt(o.x, o.y); if (e) { g.refund(BUILDINGS[e.type].cost); g.pay(BUILDINGS[o.prevType].cost); e.type = o.prevType; e.tier = BUILDINGS[o.prevType].tier; g._topoDirty = true; g.emit({ type: 'rotate', ent: e }); } }
       else if (o.op === 'settings') { const e = g.entAt(o.x, o.y); if (e) g.applySettings(e, o.prev); }
     }

@@ -380,7 +380,7 @@ body.resizing,body.resizing *{user-select:none}
 
 <script>
 {
-const GAME_VERSION = '1.25 · 2026-12-13';
+const GAME_VERSION = '1.26 · 2026-12-13';
 // ===================== DATA: items, recipes, buildings, techs, milestones =====================
 // Everything here is data-driven: tweak numbers without touching simulation code.
 const ITEMS = {};
@@ -993,7 +993,7 @@ class Game {
     const b = BUILDINGS[type];
     if (!b) return { ok: false, reason: 'Unknown building' };
     if (!this.isUnlocked(type) && type !== 'hub') return { ok: false, reason: 'Not researched yet' };
-    let resCount = {}, any = false, oil = false, replace = null, replaceBelt = null, upgradeFrom = null, fort = 0, mount = null; const replaced = [];
+    let resCount = {}, any = false, oil = false, replace = null, replaceBelt = null, upgradeFrom = null, fort = 0, mount = null, downgrade = false; const replaced = [];
     for (let yy = y; yy < y + b.h; yy++) for (let xx = x; xx < x + b.w; xx++) {
       if (!this.inBounds(xx, yy)) return { ok: false, reason: 'Out of bounds' };
       const k = this.idx(xx, yy);
@@ -1009,7 +1009,8 @@ class Game {
         if (!BELTLIKE[b.kind] && b.cat !== 'extraction' && BELTLIKE[o.kind]) { if (!replaced.includes(o)) replaced.push(o); continue; } // machines (not miners) may be dropped over belts
         if (b.kind === 'turret' && BUILDINGS[o.type].platform) { if (!replaced.includes(o)) { replaced.push(o); fort += BUILDINGS[o.type].hp; if (!mount || BUILDINGS[o.type].hp > BUILDINGS[mount].hp) mount = o.type; } continue; } // turrets mount on platforms
         if (b.kind === 'turret' && o.kind === 'wall') return { ok: false, reason: 'Turrets mount on Turret Platforms, not on plain walls' };
-        if (b.kind === 'wall' && o.kind === 'wall' && b.w === 1 && o.type !== type && (BUILDINGS[o.type].hp || 0) < (b.hp || 0)) { upgradeFrom = o; if (!replaced.includes(o)) replaced.push(o); continue; } // a stronger wall replaces a weaker one in place
+        if (b.kind === 'wall' && o.kind === 'wall' && b.w === 1 && o.w === 1 && o.type !== type) { upgradeFrom = o; if ((BUILDINGS[o.type].hp || 0) > (b.hp || 0)) downgrade = true; if (!replaced.includes(o)) replaced.push(o); continue; } // any wall or platform can be swapped in place (the old one is refunded)
+        if (b.kind === 'repair' && o.kind === 'wall') { if (!replaced.includes(o)) replaced.push(o); upgradeFrom = upgradeFrom || o; continue; } // repair stations can stand in a wall line
         if (b.platform && o.kind === 'turret' && (o.mount ? BUILDINGS[o.mount].hp < b.hp : o.fort > 0)) { // reinforce the platforms under a mounted turret (older saves: turrets on plain walls)
           const n = o.w * o.h, pay = {}, back = o.mount ? BUILDINGS[o.mount].cost : {};
           for (const kk in b.cost) { const d = b.cost[kk] * n - (back[kk] || 0) * n; if (d > 0) pay[kk] = d; }
@@ -1037,7 +1038,7 @@ class Game {
       const back = {}; for (const o of replaced) for (const k in BUILDINGS[o.type].cost) back[k] = (back[k] || 0) + BUILDINGS[o.type].cost[k];
       const net = {}; for (const k in cost) { const n = cost[k] - (back[k] || 0); if (n > 0) net[k] = n; }
       if (!this.canAfford(net)) return { ok: false, reason: 'Not enough resources', missing: this.missingFor(net) };
-      return replaceBelt ? { ok: true, replaced, replaceBelt, beltDir: replaceBelt.dir } : { ok: true, replaced, resCount, upgradeFrom, fort: fort ? Math.round(fort / (b.w * b.h) * 0.75 + fort * 0.25) : 0, mount };
+      return replaceBelt ? { ok: true, replaced, replaceBelt, beltDir: replaceBelt.dir } : { ok: true, replaced, resCount, upgradeFrom, downgrade, fort: fort ? Math.round(fort / (b.w * b.h) * 0.75 + fort * 0.25) : 0, mount };
     }
     if (!this.canAfford(cost)) return { ok: false, reason: 'Not enough resources', missing: this.missingFor(cost) };
     return { ok: true, resCount };
@@ -1824,6 +1825,7 @@ class Game {
       g.ents.set(e.id, e);
       for (let yy = e.y; yy < e.y + e.h; yy++) for (let xx = e.x; xx < e.x + e.w; xx++) g.grid[g.idx(xx, yy)] = e.id;
       g.gv = (g.gv || 0) + 1;
+      if (e.hp != null && g.maxHp && e.hp >= g.maxHp(e) - 0.01) delete e.hp; // older saves: fully healed buildings kept a health value
     }
     g._dirtyLists = true; g._topoDirty = true;
     if (!d.milestonesDone && d.milestoneIdx) { /* very old saves */ }
@@ -3493,7 +3495,7 @@ class Renderer {
     }
     // status light
     // health bar on damaged buildings
-    if (!ghost && e.hp != null && z >= 8) {
+    if (!ghost && e.hp != null && z >= 8 && e.hp < (RENDER_G && RENDER_G.maxHp ? RENDER_G.maxHp(e) : b.hp) - 0.5) {
       const f = Math.max(0, Math.min(1, e.hp / (RENDER_G && RENDER_G.maxHp ? RENDER_G.maxHp(e) : b.hp))); c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(0.12, -0.2, w - 0.24, 0.13);
       c.fillStyle = f > 0.5 ? '#8be05a' : f > 0.25 ? '#f2b33d' : '#ef5350'; c.fillRect(0.14, -0.18, (w - 0.28) * f, 0.09);
     }
@@ -5542,6 +5544,16 @@ class App {
     const src = Object.assign({}, b.cost); if (e.mount) { const pc = BUILDINGS[e.mount].cost; for (const k in pc) src[k] = (src[k] || 0) + pc[k] * e.w * e.h; }
     for (const k in src) { const n = Math.ceil(src[k] * 0.5 * lost); if (n > 0) c[k] = n; } return c;
   }
+  // repair one building: full price if affordable, otherwise as much health as the stored resources pay for
+  repairEnt(e) {
+    const g = this.g, c = this.repairCost(e); if (!c) return 'full';
+    const m = g.maxHp(e);
+    if (g.sandbox || g.canAfford(c)) { if (!g.sandbox) g.pay(c); delete e.hp; return 'full'; }
+    let f = 1; for (const k in c) f = Math.min(f, (g.inv[k] || 0) / c[k]);
+    if (f < 0.05) return false;
+    const pay = {}; for (const k in c) { const n = Math.floor(c[k] * f); if (n > 0) pay[k] = n; }
+    g.pay(pay); e.hp = Math.min(m, e.hp + (m - e.hp) * f); return 'partial';
+  }
   damaged() { const out = []; for (const e of this.g.ents.values()) if (e.hp != null && e.kind !== 'hub' && e.kind !== 'gate' && e.hp < this.g.maxHp(e) - 0.5) out.push(e); return out; }
   rebuild(list, repair) {
     const g = this.g; let n = 0, poor = 0, fixed = 0; this.group = [];
@@ -5551,7 +5563,7 @@ class App {
       else if (c.missing) poor++;
     }
     this.pushGroup();
-    if (repair) for (const e of this.damaged()) { const c = this.repairCost(e); if (!c) continue; if (g.sandbox || g.canAfford(c)) { if (!g.sandbox) g.pay(c); e.hp = g.maxHp(e); fixed++; } else poor++; }
+    if (repair) { const list = this.damaged().sort((a, b) => a.hp / g.maxHp(a) - b.hp / g.maxHp(b)); for (const e of list) { const r = this.repairEnt(e); if (r) fixed++; if (r !== 'full') poor++; } }
     if (n || fixed) this.audio.play('place');
     const parts = []; if (n) parts.push('rebuilt ' + n); if (fixed) parts.push('repaired ' + fixed);
     if (list.length > 1 || repair || !n) this.toast(parts.length ? parts.join(', ').replace(/^./, c => c.toUpperCase()) + (poor ? ' (' + poor + ' still need resources)' : '') : poor ? 'Not enough resources' : 'Nothing to rebuild or repair', parts.length ? '' : 'err', parts.length ? 'hammer' : 'warn');
@@ -5769,7 +5781,7 @@ class App {
   updateHints() {
     const t = this.tool, el = $('#hints'); let h = '';
     if (!t) h = '';
-    else if (t.kind === 'build') { const b = BUILDINGS[t.type]; h = '<b>' + esc(b.name) + '</b> · Click to place' + (b.kind === 'belt' ? ', drag to lay a line' : b.kind === 'wall' ? ', drag to lay a line — drop it on a weaker wall' + (b.platform ? ' or under a turret' : '') + ' to upgrade it' : b.upgrades ? ' — click a ' + esc(BUILDINGS[b.upgrades].name) + ' to upgrade it (drag over several)' : b.kind === 'turret' ? ' — click it onto Turret Platforms to mount it (platforms are refunded)' : ONBELT[b.kind] || (!BELTLIKE[b.kind] && b.cat !== 'extraction') ? ' — can go straight onto belts (they are refunded)' : b.w === 1 ? ', drag for a row' : '') + ' · <b>R</b> rotate · <b>Right-click</b> cancel'; if (t.moving) h = '<b>Moving ' + esc(b.name) + '</b> · Click to drop · <b>R</b> rotate · <b>Esc</b> cancel (it stays refunded)'; }
+    else if (t.kind === 'build') { const b = BUILDINGS[t.type]; h = '<b>' + esc(b.name) + '</b> · Click to place' + (b.kind === 'belt' ? ', drag to lay a line' : b.kind === 'wall' ? ', drag to lay a line — click an existing wall to swap it in place' + (b.platform ? ', or click a turret to reinforce its platform' : '') : b.upgrades ? ' — click a ' + esc(BUILDINGS[b.upgrades].name) + ' to upgrade it (drag over several)' : b.kind === 'turret' ? ' — click it onto Turret Platforms to mount it (platforms are refunded)' : ONBELT[b.kind] || (!BELTLIKE[b.kind] && b.cat !== 'extraction') ? ' — can go straight onto belts (they are refunded)' : b.w === 1 ? ', drag for a row' : '') + ' · <b>R</b> rotate · <b>Right-click</b> cancel'; if (t.moving) h = '<b>Moving ' + esc(b.name) + '</b> · Click to drop · <b>R</b> rotate · <b>Esc</b> cancel (it stays refunded)'; }
     else if (t.kind === 'decon') h = '<b>Deconstruct</b> (Del) · Click or drag a box to remove · <b>Right-click</b> exit';
     else if (t.kind === 'move') h = '<b>Move</b> · Click a building to pick it up';
     else if (t.kind === 'bpcap') h = '<b>Copy area</b> · Drag a box around buildings to copy them';
@@ -5981,7 +5993,7 @@ class App {
     let c = g.canPlace(tool.type, px, py, dir);
     if (c.ok && c.replaceBelt) { const nd = b.kind === 'crossing' ? crossDirFit(dir, c.beltDir) : c.beltDir; if (nd !== dir) { dir = nd; c = g.canPlace(tool.type, px, py, dir); } } // follow the belt's direction
     if (!c.ok) { if (!c.same && (first || c.missing)) this.fail(c.reason, c.missing); return null; }
-    if (c.replaced && c.replaced.length && !first && !c.upgradeFrom) return null; // dragging never wipes belts; only a deliberate click does (upgrades are fine)
+    if (c.replaced && c.replaced.length && !first && (!c.upgradeFrom || c.downgrade)) return null; // dragging never swaps a wall for a weaker one either // dragging never wipes belts; only a deliberate click does (upgrades are fine)
     let e;
     if (c.rotate) { this.group.push({ op: 'rotate', x: px, y: py, prev: c.rotate.dir }); g.rotate(c.rotate, dir); e = c.rotate; this.audio.play('rotate'); }
     else if (c.upgrade) { this.group.push({ op: 'upgrade', x: px, y: py, prevType: c.upgrade.type, dir: c.upgrade.dir }); e = g.place(tool.type, px, py, dir); this.audio.play('place'); }
@@ -6406,6 +6418,8 @@ class App {
       case 'belt': case 'ug': kv.push(['Throughput', e.fluid ? '15 /s' : (BELT_SPEED[e.tier] * 4).toFixed(1) + ' items/s'], ['Items here', e.items.length]); if (e.kind === 'ug') kv.push(['Role', e.role === 'in' ? 'Entrance' : 'Exit'], ['Paired', e.pair ? 'Yes' : 'No — place an exit ahead']); break;
     }
     if (e.kind !== 'hub') kv.push(['Health', Math.ceil(e.hp == null ? b.hp : e.hp) + ' / ' + b.hp]);
+    if (e.hp != null && e.kind !== 'hub' && e.kind !== 'gate' && e.hp < g.maxHp(e) - 0.5) { const rc = this.repairCost(e) || {};
+      h += '<div class="sec"><h4>Damaged · ' + Math.ceil(e.hp) + ' / ' + g.maxHp(e) + ' HP</h4><div class="btnrow"><button class="btn pri" data-act="repair">Repair</button><span style="font-size:12px;color:var(--ink3);align-self:center">' + Object.entries(rc).map(([k, n]) => iconImg(k, 16) + ' ' + n).join(' &nbsp;') + '</span></div></div>'; }
     if (kv.length) h += '<div class="sec"><div class="sgrid">' + kv.map(([a, v]) => '<div class="sv"><span>' + esc(a) + '</span><b>' + esc(v) + '</b></div>').join('') + '</div></div>';
     if (e.kind === 'gate') { if (e.stage === 0 && e.phase === 'collect') h += '<div class="pact"><button class="btn danger" data-act="remove">' + svgIc('trash', 16) + 'Remove</button></div>'; }
     else if (e.kind !== 'hub') h += '<div class="pact"><button class="btn" data-act="rotate" data-tip="t:Rotate (R)|Turns the output side.">' + svgIc('rotate', 16) + 'Rotate</button><button class="btn" data-act="move" data-tip="t:Move (M)|Pick up with settings.">' + svgIc('move', 16) + 'Move</button><button class="btn" data-act="copy" data-tip="t:Copy settings (Ctrl+C)|Paste onto another building of the same kind with Ctrl+V.">' + svgIc('copy', 16) + 'Copy</button>' + (this.clip && this.clip.kind === e.kind ? '<button class="btn" data-act="paste">Paste</button>' : '') + '<button class="btn danger" data-act="remove" data-tip="t:Remove (right-click)|Refunds cost and contents.">' + svgIc('trash', 16) + 'Remove</button></div>';
@@ -6416,6 +6430,7 @@ class App {
     this.audio.play('click');
     switch (act) {
       case 'close': this.closePanel(); return;
+      case 'repair': { const r = this.repairEnt(e); this.toast(r === 'full' ? 'Repaired' : r ? 'Partly repaired — not enough resources for all of it' : 'Not enough resources to repair', r ? '' : 'err', r ? 'hammer' : 'warn'); if (r) this.audio.play('place'); this._panelKey = null; this.renderPanel(); this.updateHUD(true); return; }
       case 'recipe': { const prev = g.settingsOf(e); g.setRecipe(e, v || null); this.group = [{ op: 'settings', x: e.x, y: e.y, prev }]; this.pushGroup(); break; }
       case 'res': g.applySettings(e, { res: v }); break;
       case 'out': e.outOn = v === '1'; break;
